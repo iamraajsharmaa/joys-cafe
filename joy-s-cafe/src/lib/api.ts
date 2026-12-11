@@ -68,6 +68,55 @@ function findCatalogItemById(rawId: string): any {
   return null;
 }
 
+async function resolveSavedWhatsappSettings(): Promise<{
+  cafeName: string;
+  ownerWhatsapp: string;
+  fullSettings: any;
+}> {
+  let saved: any = {};
+  try {
+    const snap = await get(ref(rtdb, 'settings'));
+    if (snap.exists() && snap.val() && typeof snap.val() === 'object') {
+      saved = snap.val();
+    }
+  } catch {
+    // Fallback to defaults if read fails
+  }
+
+  const rawNum = String(
+    saved.waOwnerNumber ||
+      saved.ownerWhatsappNumber ||
+      saved.whatsappNumber ||
+      DEFAULT_PUBLIC_SETTINGS.whatsappNumber ||
+      '8595326853',
+  ).replace(/\D/g, '');
+
+  const rawCc = String(saved.waOwnerCountryCode || '+91').replace(/\D/g, '') || '91';
+  const ownerWhatsapp =
+    rawNum.length === 10
+      ? `${rawCc}${rawNum}`
+      : rawNum.length >= 11
+        ? rawNum
+        : '918595326853';
+
+  const formattedDisplay =
+    rawNum.length === 10 ? `+${rawCc} ${rawNum}` : `+${ownerWhatsapp}`;
+
+  const fullSettings = {
+    ...DEFAULT_PUBLIC_SETTINGS,
+    ...saved,
+    whatsappNumber: saved.whatsappNumber || formattedDisplay,
+    waOwnerCountryCode: saved.waOwnerCountryCode || `+${rawCc}`,
+    waOwnerNumber: saved.waOwnerNumber || (rawNum.length >= 10 ? rawNum.slice(-10) : '8595326853'),
+  };
+
+  return {
+    cafeName: String(fullSettings.cafeName || "JOY'S CAFE"),
+    ownerWhatsapp,
+    fullSettings,
+  };
+}
+
 export async function apiRequest(
   url: string,
   options: any = {},
@@ -77,7 +126,7 @@ export async function apiRequest(
     options.body && typeof options.body === 'object' ? options.body : {};
   const cleanPath = String(url || '').split('?')[0];
 
-  // 1. Place New Order -> Resolve item names & prices from defaultCatalog + Save to RTDB + WhatsApp URL
+  // 1. Place New Order -> Resolve item names & prices + Read dynamic WhatsApp number from RTDB
   if (cleanPath === '/api/orders' && method === 'POST') {
     const rawItems = Array.isArray(payload.items) ? payload.items : [];
     const orderNumber =
@@ -231,9 +280,10 @@ export async function apiRequest(
       }).catch(() => null);
     }
 
+    const { cafeName, ownerWhatsapp } = await resolveSavedWhatsappSettings();
     const whatsappUrl = buildDirectWhatsappOrderUrl(
-      "JOY'S CAFE",
-      '918595326853',
+      cafeName,
+      ownerWhatsapp,
       newOrder,
     );
 
@@ -332,9 +382,9 @@ export async function apiRequest(
     return { feedback, items: feedback, success: true };
   }
 
-  // 7. Save Settings / Tracking / Geofence to Firebase RTDB
+  // 7. Save / Update Settings (including WhatsApp number, Tracking, Geofence)
   if (
-    cleanPath.includes('/settings') &&
+    (cleanPath.includes('/settings') || cleanPath.includes('/whatsapp')) &&
     (method === 'POST' || method === 'PUT' || method === 'PATCH')
   ) {
     if (
@@ -356,12 +406,35 @@ export async function apiRequest(
         updatedAt: new Date().toISOString(),
       });
     } else {
-      await update(ref(rtdb, 'settings'), {
+      const rawPhone = String(
+        payload.waOwnerNumber ??
+          payload.whatsappNumber ??
+          payload.ownerWhatsappNumber ??
+          payload.phone ??
+          payload.number ??
+          '',
+      ).replace(/\D/g, '');
+      const rawCc =
+        String(payload.waOwnerCountryCode ?? payload.countryCode ?? '+91').replace(/\D/g, '') ||
+        '91';
+
+      const settingsPatch: any = {
         ...payload,
         updatedAt: new Date().toISOString(),
-      });
+      };
+
+      if (rawPhone) {
+        const local10 = rawPhone.length >= 10 ? rawPhone.slice(-10) : rawPhone;
+        settingsPatch.waOwnerCountryCode = `+${rawCc}`;
+        settingsPatch.waOwnerNumber = local10;
+        settingsPatch.whatsappNumber = `+${rawCc} ${local10}`;
+      }
+
+      await update(ref(rtdb, 'settings'), settingsPatch);
     }
-    return { success: true, settings: { ...DEFAULT_PUBLIC_SETTINGS, ...payload } };
+
+    const { fullSettings } = await resolveSavedWhatsappSettings();
+    return { success: true, settings: fullSettings };
   }
 
   // 8. Admin Loyalty Adjustment
@@ -382,6 +455,7 @@ export async function apiRequest(
     ...g,
     createdAt: new Date().toISOString(),
   }));
+  const { fullSettings } = await resolveSavedWhatsappSettings();
 
   if (cleanPath.includes('/categories')) {
     return {
@@ -409,7 +483,6 @@ export async function apiRequest(
     };
   }
 
-  // Safe default payload containing expected arrays so no admin tab crashes with undefined[0]
   return {
     success: true,
     ok: true,
@@ -422,7 +495,7 @@ export async function apiRequest(
     contactMessages: [],
     notificationLogs: [],
     loyaltyTransactions: [],
-    settings: { ...DEFAULT_PUBLIC_SETTINGS },
+    settings: fullSettings,
     wifi: { ...DEFAULT_WIFI_SETTINGS },
     instagramCard: { ...DEFAULT_INSTAGRAM_CARD_SETTINGS },
   };

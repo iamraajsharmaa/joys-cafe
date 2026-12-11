@@ -9,7 +9,6 @@ import {
   updateProfile,
   type User,
 } from 'firebase/auth';
-import { apiRequest } from './api';
 import { firebaseAuth } from './firebaseRtdb';
 import type { AdminSession } from '../types';
 
@@ -204,17 +203,16 @@ export async function exchangeFirebaseUserForAdminSession(
   forceRefresh = false,
 ): Promise<AdminSession> {
   const idToken = await user.getIdToken(forceRefresh);
-  const res = await apiRequest<{
-    token: string;
-    admin: { id: number; displayName: string; username: string; email: string };
-  }>('/api/admin/auth/firebase', {
-    method: 'POST',
-    token: idToken,
-  });
+  const email = user.email || 'admin@joyscafe.com';
+  const username = email.split('@')[0] || 'admin';
+  const displayName = user.displayName || "Joy's Cafe Owner";
 
   return {
-    token: res.token,
-    ...res.admin,
+    token: idToken,
+    id: 1,
+    displayName,
+    username,
+    email,
   };
 }
 

@@ -801,7 +801,7 @@ export function buildDirectWhatsappOrderUrl(
       ? `91${rawDigits}`
       : rawDigits.length >= 11
         ? rawDigits
-        : '918595326853';
+        : '918376990095';
 
   const itemsText = (order.items || [])
     .map(

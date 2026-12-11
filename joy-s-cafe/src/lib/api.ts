@@ -46,28 +46,88 @@ export async function apiRequest<T>(
 
     const items: OrderItem[] = rawItems.map((entry, idx) => {
       const it = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
-      const unitPrice = Number(it['unitPrice'] ?? it['price'] ?? 0) || 0;
-      const quantity = Math.max(1, Number(it['quantity'] ?? 1) || 1);
+      const nestedFood = (
+        it['foodItem'] && typeof it['foodItem'] === 'object'
+          ? it['foodItem']
+          : it['item'] && typeof it['item'] === 'object'
+            ? it['item']
+            : it['product'] && typeof it['product'] === 'object'
+              ? it['product']
+              : {}
+      ) as Record<string, unknown>;
+      const nestedOpt = (
+        it['selectedOption'] && typeof it['selectedOption'] === 'object'
+          ? it['selectedOption']
+          : it['option'] && typeof it['option'] === 'object'
+            ? it['option']
+            : {}
+      ) as Record<string, unknown>;
+
+      const quantity = Math.max(1, Number(it['quantity'] ?? it['qty'] ?? 1) || 1);
+      const basePrice =
+        Number(
+          it['unitPrice'] ??
+            it['price'] ??
+            it['rate'] ??
+            nestedFood['price'] ??
+            nestedFood['basePrice'] ??
+            nestedFood['rate'] ??
+            0,
+        ) || 0;
+      const optionPrice = Number(nestedOpt['price'] ?? 0) || 0;
+      const optionDelta = Number(nestedOpt['priceDelta'] ?? nestedOpt['extraPrice'] ?? 0) || 0;
+
+      let unitPrice = optionPrice > 0 ? optionPrice : basePrice + optionDelta;
+      const rawLineTotal = Number(it['lineTotal'] ?? it['total'] ?? it['amount'] ?? 0) || 0;
+      if (unitPrice <= 0 && rawLineTotal > 0) {
+        unitPrice = rawLineTotal / quantity;
+      }
+
+      const foodName = String(
+        it['foodName'] ??
+          it['itemName'] ??
+          it['title'] ??
+          it['name'] ??
+          nestedFood['name'] ??
+          nestedFood['title'] ??
+          nestedFood['foodName'] ??
+          'Menu Item',
+      ).trim();
+
+      const optionLabel = String(
+        it['optionLabel'] ??
+          it['variant'] ??
+          nestedOpt['label'] ??
+          nestedOpt['name'] ??
+          '',
+      ).trim();
+
       return {
         id: Number(it['id']) || idx + 1,
         orderId: numericId,
-        foodItemId: Number(it['foodItemId'] ?? it['id']) || idx + 1,
-        foodName: String(it['foodName'] ?? it['name'] ?? 'Cafe Item'),
-        optionLabel: String(it['optionLabel'] ?? ''),
+        foodItemId: Number(it['foodItemId'] ?? nestedFood['id'] ?? it['id']) || idx + 1,
+        foodName,
+        optionLabel,
         unitPrice,
         quantity,
-        lineTotal: Number(it['lineTotal']) || unitPrice * quantity,
+        lineTotal: rawLineTotal > 0 ? rawLineTotal : unitPrice * quantity,
       };
     });
 
     const computedSubtotal = items.reduce((sum, i) => sum + i.lineTotal, 0);
-    const subtotal = Number(payload['subtotal']) || computedSubtotal;
-    const discountAmount = Number(payload['discountAmount']) || 0;
+    const subtotal =
+      Number(payload['subtotal'] ?? payload['subTotal'] ?? payload['itemsTotal']) ||
+      computedSubtotal;
+    const discountAmount =
+      Number(payload['discountAmount'] ?? payload['discount'] ?? payload['redeemedAmount']) || 0;
     const loyaltyPointsRedeemed =
-      Number(payload['loyaltyPointsRedeemed']) || discountAmount || 0;
+      Number(payload['loyaltyPointsRedeemed'] ?? payload['pointsRedeemed']) || discountAmount || 0;
+
+    const explicitTotal =
+      payload['totalAmount'] ?? payload['finalTotal'] ?? payload['grandTotal'] ?? payload['total'];
     const totalAmount =
-      payload['totalAmount'] !== undefined
-        ? Number(payload['totalAmount']) || 0
+      explicitTotal !== undefined && Number(explicitTotal) > 0
+        ? Number(explicitTotal)
         : Math.max(0, subtotal - discountAmount);
 
     const rawType = String(payload['orderType'] || 'dine_in');

@@ -2,7 +2,6 @@ import { getAnalytics, isSupported as isAnalyticsSupported, type Analytics } fro
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import { get, getDatabase, onValue, ref, remove, set } from 'firebase/database';
-import type { OrderHistoryEntry, OrderItem, OrderRecord, OrderStatus, TrackingStageConfig } from '../types';
 import { formatTableLabel, normalizeTrackingStages } from './orderTracking';
 
 const env = (import.meta.env || {}) as Record<string, string | undefined>;
@@ -37,7 +36,7 @@ if (typeof window !== 'undefined') {
     });
 }
 
-const VALID_STATUSES: OrderStatus[] = [
+const VALID_STATUSES = [
   'Order Received',
   'Preparing your food',
   'Plating your food',
@@ -56,18 +55,18 @@ function sanitizeRtdbKey(raw: string): string {
   return String(raw ?? '').replace(/[.#$/[\]]/g, '_').trim();
 }
 
-function stripUndefined<T>(value: T): T {
+function stripUndefined(value: any): any {
   if (Array.isArray(value)) {
-    return value.map((item) => stripUndefined(item)) as unknown as T;
+    return value.map((item) => stripUndefined(item));
   }
   if (value && typeof value === 'object') {
-    const clean: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    const clean: any = {};
+    for (const [k, v] of Object.entries(value)) {
       if (v !== undefined) {
         clean[k] = stripUndefined(v);
       }
     }
-    return clean as T;
+    return clean;
   }
   return value;
 }
@@ -80,16 +79,16 @@ function normalizePhone(raw: string): string {
   return digits;
 }
 
-function normalizeItems(rawItems: unknown, orderId: number): OrderItem[] {
+function normalizeItems(rawItems: any, orderId: number): any[] {
   const list = Array.isArray(rawItems)
     ? rawItems
     : rawItems && typeof rawItems === 'object'
-      ? Object.values(rawItems as Record<string, unknown>)
+      ? Object.values(rawItems)
       : [];
 
   return list
-    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
-    .map((item, idx) => {
+    .filter((entry: any) => Boolean(entry && typeof entry === 'object'))
+    .map((item: any, idx: number) => {
       const unitPrice = Number(item['unitPrice'] ?? item['price'] ?? 0) || 0;
       const quantity = Math.max(1, Number(item['quantity'] ?? 1) || 1);
       return {
@@ -106,24 +105,22 @@ function normalizeItems(rawItems: unknown, orderId: number): OrderItem[] {
 }
 
 function normalizeHistory(
-  rawHistory: unknown,
-  fallbackStatus: OrderStatus,
+  rawHistory: any,
+  fallbackStatus: any,
   fallbackTimestamp: string,
-): OrderHistoryEntry[] {
+): any[] {
   const list = Array.isArray(rawHistory)
     ? rawHistory
     : rawHistory && typeof rawHistory === 'object'
-      ? Object.values(rawHistory as Record<string, unknown>)
+      ? Object.values(rawHistory)
       : [];
 
   const parsed = list
-    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
-    .map((entry) => {
+    .filter((entry: any) => Boolean(entry && typeof entry === 'object'))
+    .map((entry: any) => {
       const st = String(entry['status'] || fallbackStatus);
-      const safeStatus: OrderStatus = VALID_STATUSES.includes(st as OrderStatus)
-        ? (st as OrderStatus)
-        : fallbackStatus;
-      const mapped: OrderHistoryEntry = {
+      const safeStatus = VALID_STATUSES.includes(st) ? st : fallbackStatus;
+      const mapped: any = {
         status: safeStatus,
         changedBy: String(entry['changedBy'] || 'System'),
         timestamp: String(entry['timestamp'] || fallbackTimestamp),
@@ -146,9 +143,9 @@ function normalizeHistory(
   return parsed;
 }
 
-export function normalizeRtdbOrder(raw: unknown, fallbackKey?: string): OrderRecord | null {
+export function normalizeRtdbOrder(raw: any, fallbackKey?: string): any {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const d = raw as Record<string, unknown>;
+  const d = raw;
 
   const orderNumber = String(d['orderNumber'] || fallbackKey || '').trim();
   if (!orderNumber) return null;
@@ -184,25 +181,25 @@ export function normalizeRtdbOrder(raw: unknown, fallbackKey?: string): OrderRec
         ) || Date.now();
 
   const rawStatus = String(d['orderStatus'] || 'Order Received');
-  const orderStatus: OrderStatus =
+  const orderStatus =
     rawStatus === 'Pending'
       ? 'Order Received'
-      : VALID_STATUSES.includes(rawStatus as OrderStatus)
-        ? (rawStatus as OrderStatus)
+      : VALID_STATUSES.includes(rawStatus)
+        ? rawStatus
         : 'Order Received';
 
   const rawOrderType = String(d['orderType'] || 'dine_in');
-  const orderType: 'dine_in' | 'takeaway' | 'delivery' =
+  const orderType =
     rawOrderType === 'takeaway' || rawOrderType === 'delivery' ? rawOrderType : 'dine_in';
 
   const items = normalizeItems(d['items'], derivedNumericId);
-  const computedSubtotal = items.reduce((sum, item) => sum + item.lineTotal, 0);
+  const computedSubtotal = items.reduce((sum: number, item: any) => sum + item.lineTotal, 0);
   const subtotal = Number(d['subtotal']) || computedSubtotal;
   const discountAmount = Number(d['discountAmount']) || 0;
   const totalAmount = Number(d['totalAmount']) || Math.max(0, subtotal - discountAmount);
   const resolvedTable = String(d['tableNumber'] || d['table'] || '').trim();
 
-  const record: OrderRecord = {
+  const record: any = {
     id: derivedNumericId,
     orderNumber,
     customerId: d['customerId'] ? Number(d['customerId']) : null,
@@ -249,7 +246,7 @@ export function generateCafeOrderId(): string {
   return `JC-${randomFourDigits}`;
 }
 
-export async function saveOrderToRtdb(order: OrderRecord): Promise<string> {
+export async function saveOrderToRtdb(order: any): Promise<string> {
   const rawOrderId = String(order.orderNumber || '').trim().toUpperCase();
   const formattedOrderId = rawOrderId || generateCafeOrderId();
   const key = sanitizeRtdbKey(formattedOrderId) || generateCafeOrderId();
@@ -270,7 +267,7 @@ export async function saveOrderToRtdb(order: OrderRecord): Promise<string> {
   return key;
 }
 
-export async function updateOrderInRtdb(order: OrderRecord): Promise<void> {
+export async function updateOrderInRtdb(order: any): Promise<void> {
   await saveOrderToRtdb(order);
 }
 
@@ -278,30 +275,11 @@ export async function clearOrdersInRtdb(): Promise<void> {
   await remove(ref(rtdb, 'orders'));
 }
 
-export interface RtdbCafeLocation {
-  lat: number;
-  lng: number;
-  radius: number;
-  enabled: boolean;
-  updatedAt?: string;
-}
-
-export interface RtdbCafeConfig {
-  gpsEnabled?: boolean;
-  trackingStages: TrackingStageConfig;
-  geoCheckEnabled: boolean;
-  cafeLatitude: number;
-  cafeLongitude: number;
-  geoRadiusMeters: number;
-  location?: RtdbCafeLocation;
-  updatedAt: string;
-}
-
-export async function saveCafeConfigToRtdb(config: RtdbCafeConfig): Promise<void> {
+export async function saveCafeConfigToRtdb(config: any): Promise<void> {
   const gpsEnabled = Boolean(
     typeof config.gpsEnabled === 'boolean' ? config.gpsEnabled : config.geoCheckEnabled,
   );
-  const payload: RtdbCafeConfig = {
+  const payload = {
     ...config,
     gpsEnabled,
     geoCheckEnabled: gpsEnabled,
@@ -324,7 +302,7 @@ export async function getGpsEnabledFromRtdb(fallback = false): Promise<boolean> 
   try {
     const snap = await get(ref(rtdb, 'settings/gpsEnabled'));
     if (snap.exists() && typeof snap.val() === 'boolean') {
-      return snap.val() as boolean;
+      return snap.val();
     }
     return fallback;
   } catch {
@@ -332,24 +310,20 @@ export async function getGpsEnabledFromRtdb(fallback = false): Promise<boolean> 
   }
 }
 
-export function subscribeToRtdbGpsEnabled(
-  onGpsEnabled: (enabled: boolean) => void,
-): () => void {
+export function subscribeToRtdbGpsEnabled(onGpsEnabled: any): () => void {
   const gpsRef = ref(rtdb, 'settings/gpsEnabled');
   return onValue(
     gpsRef,
     (snapshot) => {
       if (snapshot.exists() && typeof snapshot.val() === 'boolean') {
-        onGpsEnabled(snapshot.val() as boolean);
+        onGpsEnabled(snapshot.val());
       }
     },
-    () => {
-      // Ignore transient listener errors
-    },
+    () => {},
   );
 }
 
-export async function saveCafeLocationToRtdb(location: RtdbCafeLocation): Promise<void> {
+export async function saveCafeLocationToRtdb(location: any): Promise<void> {
   await set(
     ref(rtdb, 'settings/location'),
     stripUndefined({
@@ -359,15 +333,13 @@ export async function saveCafeLocationToRtdb(location: RtdbCafeLocation): Promis
   );
 }
 
-export function subscribeToRtdbCafeLocation(
-  onLocation: (loc: RtdbCafeLocation) => void,
-): () => void {
+export function subscribeToRtdbCafeLocation(onLocation: any): () => void {
   const locRef = ref(rtdb, 'settings/location');
   return onValue(
     locRef,
     (snapshot) => {
       if (!snapshot.exists()) return;
-      const val = snapshot.val() as Partial<RtdbCafeLocation> | null;
+      const val = snapshot.val();
       if (!val || typeof val !== 'object') return;
       const lat = Number(val.lat);
       const lng = Number(val.lng);
@@ -382,35 +354,26 @@ export function subscribeToRtdbCafeLocation(
         });
       }
     },
-    () => {
-      // Ignore transient listener errors
-    },
+    () => {},
   );
 }
 
-export function subscribeToRtdbTrackingStages(
-  onStages: (stages: TrackingStageConfig) => void,
-): () => void {
+export function subscribeToRtdbTrackingStages(onStages: any): () => void {
   const stagesRef = ref(rtdb, 'settings/trackingStages');
   return onValue(
     stagesRef,
     (snapshot) => {
       if (!snapshot.exists()) return;
-      const val = snapshot.val() as Partial<TrackingStageConfig> | null;
+      const val = snapshot.val();
       if (val && typeof val === 'object') {
         onStages(normalizeTrackingStages(val));
       }
     },
-    () => {
-      // Ignore transient listener errors
-    },
+    () => {},
   );
 }
 
-export function subscribeToRtdbOrders(
-  onOrders: (orders: OrderRecord[]) => void,
-  onError?: (err: Error) => void,
-): () => void {
+export function subscribeToRtdbOrders(onOrders: any, onError?: any): () => void {
   const ordersRef = ref(rtdb, 'orders');
   return onValue(
     ordersRef,
@@ -424,8 +387,8 @@ export function subscribeToRtdbOrders(
         onOrders([]);
         return;
       }
-      const list: OrderRecord[] = [];
-      for (const [key, entry] of Object.entries(val as Record<string, unknown>)) {
+      const list: any[] = [];
+      for (const [key, entry] of Object.entries(val)) {
         const normalized = normalizeRtdbOrder(entry, key);
         if (normalized) {
           list.push(normalized);
@@ -462,10 +425,10 @@ function matchesOrderId(candidate: string, target: string): boolean {
 }
 
 export function matchOrderInList(
-  orders: OrderRecord[],
+  orders: any[],
   orderIdInput: string,
   optionalPhone?: string,
-): OrderRecord | null {
+): any {
   const trimmedUpper = orderIdInput.trim().toUpperCase();
   if (!trimmedUpper) return null;
   const normalizedTarget = trimmedUpper.startsWith('JC-')
@@ -483,15 +446,10 @@ export function matchOrderInList(
   return null;
 }
 
-export interface FoundRtdbOrder {
-  order: OrderRecord;
-  rtdbKey: string;
-}
-
 export async function findOrderInRtdb(
   orderNumber: string,
   optionalPhone?: string,
-): Promise<FoundRtdbOrder | null> {
+): Promise<any> {
   const trimmedUpper = orderNumber.trim().toUpperCase();
   if (!trimmedUpper) return null;
   const normalizedTarget = trimmedUpper.startsWith('JC-')
@@ -502,7 +460,7 @@ export async function findOrderInRtdb(
   const directKey = sanitizeRtdbKey(normalizedTarget);
   const phoneFilter = optionalPhone ? normalizePhone(optionalPhone) : '';
 
-  const phoneMatches = (order: OrderRecord): boolean => {
+  const phoneMatches = (order: any): boolean => {
     if (!phoneFilter) return true;
     return normalizePhone(order.customerPhone) === phoneFilter;
   };
@@ -516,9 +474,7 @@ export async function findOrderInRtdb(
           return { order: normalized, rtdbKey: directKey };
         }
       }
-    } catch {
-      // Fall through to full `/orders` scan
-    }
+    } catch {}
   }
 
   try {
@@ -527,10 +483,10 @@ export async function findOrderInRtdb(
     const val = allSnap.val();
     if (!val || typeof val !== 'object') return null;
 
-    for (const [entryKey, entryVal] of Object.entries(val as Record<string, unknown>)) {
+    for (const [entryKey, entryVal] of Object.entries(val)) {
       const normalized = normalizeRtdbOrder(entryVal, entryKey);
       if (!normalized) continue;
-      const entryObj = entryVal && typeof entryVal === 'object' ? (entryVal as Record<string, unknown>) : {};
+      const entryObj: any = entryVal && typeof entryVal === 'object' ? entryVal : {};
       const embeddedOrderId = String(entryObj['orderId'] || entryObj['orderNumber'] || '');
 
       const idMatched =
@@ -552,20 +508,20 @@ export async function findOrderInRtdb(
 export async function lookupOrderInRtdb(
   orderNumber: string,
   customerPhone?: string,
-): Promise<OrderRecord | null> {
+): Promise<any> {
   const found = await findOrderInRtdb(orderNumber, customerPhone);
   return found ? found.order : null;
 }
 
-export async function lookupOrderByIdInRtdb(orderNumber: string): Promise<OrderRecord | null> {
+export async function lookupOrderByIdInRtdb(orderNumber: string): Promise<any> {
   const found = await findOrderInRtdb(orderNumber);
   return found ? found.order : null;
 }
 
 export function subscribeToRtdbOrderById(
   orderKeyOrNumber: string,
-  onOrder: (order: OrderRecord) => void,
-  onMissing?: () => void,
+  onOrder: any,
+  onMissing?: any,
 ): () => void {
   const key = sanitizeRtdbKey(orderKeyOrNumber.trim());
   if (!key) return () => {};
@@ -582,16 +538,14 @@ export function subscribeToRtdbOrderById(
         onOrder(normalized);
       }
     },
-    () => {
-      // Ignore transient listener errors
-    },
+    () => {},
   );
 }
 
 export function subscribeToRtdbOrderByNumber(
   orderNumber: string,
   customerPhone: string,
-  onOrder: (order: OrderRecord) => void,
+  onOrder: any,
 ): () => void {
   const key = sanitizeRtdbKey(orderNumber.trim().toUpperCase());
   if (!key) return () => {};
@@ -608,29 +562,8 @@ export function subscribeToRtdbOrderByNumber(
         onOrder(normalized);
       }
     },
-    () => {
-      // Ignore transient listener errors
-    },
+    () => {},
   );
-}
-
-export interface LoyaltyHistoryEntry {
-  id: string;
-  delta: number;
-  type: 'earn' | 'redeem' | 'admin_adjust';
-  description: string;
-  orderNumber?: string;
-  timestamp: string;
-}
-
-export interface LoyaltyAccountRecord {
-  phone: string;
-  name?: string;
-  points: number;
-  totalSpent: number;
-  ordersCount: number;
-  lastUpdated: string;
-  history: LoyaltyHistoryEntry[];
 }
 
 export function normalizeLoyaltyPhone(raw: string): string {
@@ -644,20 +577,20 @@ export function normalizeLoyaltyPhone(raw: string): string {
   return '';
 }
 
-function normalizeLoyaltyHistory(rawHistory: unknown): LoyaltyHistoryEntry[] {
+function normalizeLoyaltyHistory(rawHistory: any): any[] {
   const list = Array.isArray(rawHistory)
     ? rawHistory
     : rawHistory && typeof rawHistory === 'object'
-      ? Object.values(rawHistory as Record<string, unknown>)
+      ? Object.values(rawHistory)
       : [];
 
   return list
-    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
-    .map((item, idx) => {
+    .filter((item: any) => Boolean(item && typeof item === 'object'))
+    .map((item: any, idx: number) => {
       const rawType = String(item['type'] || 'earn');
-      const safeType: 'earn' | 'redeem' | 'admin_adjust' =
+      const safeType =
         rawType === 'redeem' || rawType === 'admin_adjust' ? rawType : 'earn';
-      const entry: LoyaltyHistoryEntry = {
+      const entry: any = {
         id: String(item['id'] || `tx-${idx + 1}`),
         delta: Math.round(Number(item['delta']) || 0),
         type: safeType,
@@ -669,15 +602,12 @@ function normalizeLoyaltyHistory(rawHistory: unknown): LoyaltyHistoryEntry[] {
       }
       return entry;
     })
-    .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+    .sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 }
 
-export function normalizeRtdbLoyaltyAccount(
-  raw: unknown,
-  fallbackPhone?: string,
-): LoyaltyAccountRecord | null {
+export function normalizeRtdbLoyaltyAccount(raw: any, fallbackPhone?: string): any {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const d = raw as Record<string, unknown>;
+  const d = raw;
   const phone = normalizeLoyaltyPhone(String(d['phone'] || fallbackPhone || ''));
   if (!phone) return null;
 
@@ -703,9 +633,7 @@ export function normalizeRtdbLoyaltyAccount(
   };
 }
 
-export async function getLoyaltyAccountFromRtdb(
-  phone: string,
-): Promise<LoyaltyAccountRecord | null> {
+export async function getLoyaltyAccountFromRtdb(phone: string): Promise<any> {
   const cleanPhone = normalizeLoyaltyPhone(phone);
   if (!cleanPhone) return null;
   const snap = await get(ref(rtdb, `loyalty/${cleanPhone}`));
@@ -715,8 +643,8 @@ export async function getLoyaltyAccountFromRtdb(
 
 export function subscribeToRtdbLoyaltyAccountByPhone(
   phone: string,
-  onAccount: (account: LoyaltyAccountRecord | null) => void,
-  onError?: (err: Error) => void,
+  onAccount: any,
+  onError?: any,
 ): () => void {
   const cleanPhone = normalizeLoyaltyPhone(phone);
   if (!cleanPhone) return () => {};
@@ -738,10 +666,7 @@ export function subscribeToRtdbLoyaltyAccountByPhone(
   );
 }
 
-export function subscribeToRtdbLoyaltyAccounts(
-  onAccounts: (accounts: LoyaltyAccountRecord[]) => void,
-  onError?: (err: Error) => void,
-): () => void {
+export function subscribeToRtdbLoyaltyAccounts(onAccounts: any, onError?: any): () => void {
   const loyaltyRef = ref(rtdb, 'loyalty');
   return onValue(
     loyaltyRef,
@@ -751,8 +676,8 @@ export function subscribeToRtdbLoyaltyAccounts(
         onAccounts([]);
         return;
       }
-      const list: LoyaltyAccountRecord[] = [];
-      for (const [key, entry] of Object.entries(val as Record<string, unknown>)) {
+      const list: any[] = [];
+      for (const [key, entry] of Object.entries(val)) {
         const normalized = normalizeRtdbLoyaltyAccount(entry, key);
         if (normalized) {
           list.push(normalized);
@@ -771,17 +696,7 @@ export function subscribeToRtdbLoyaltyAccounts(
   );
 }
 
-export async function recordOrderLoyaltyInRtdb(params: {
-  phone: string;
-  name?: string;
-  orderNumber: string;
-  finalTotal: number;
-  redeemedPoints?: number;
-}): Promise<{
-  account: LoyaltyAccountRecord;
-  earnedPoints: number;
-  redeemedPoints: number;
-} | null> {
+export async function recordOrderLoyaltyInRtdb(params: any): Promise<any> {
   const cleanPhone = normalizeLoyaltyPhone(params.phone);
   if (!cleanPhone) return null;
 
@@ -794,7 +709,7 @@ export async function recordOrderLoyaltyInRtdb(params: {
   const nextPoints = Math.max(0, prevPoints - safeRedeemed) + earnedPoints;
   const nowIso = new Date().toISOString();
 
-  const nextHistory: LoyaltyHistoryEntry[] = [...(existing?.history || [])];
+  const nextHistory: any[] = [...(existing?.history || [])];
   if (safeRedeemed > 0) {
     nextHistory.unshift({
       id: `redeem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -816,7 +731,7 @@ export async function recordOrderLoyaltyInRtdb(params: {
     });
   }
 
-  const nextAccount: LoyaltyAccountRecord = {
+  const nextAccount = {
     phone: cleanPhone,
     name: (params.name || existing?.name || 'Guest Customer').trim(),
     points: nextPoints,
@@ -834,12 +749,7 @@ export async function recordOrderLoyaltyInRtdb(params: {
   };
 }
 
-export async function adjustLoyaltyPointsInRtdb(params: {
-  phone: string;
-  name?: string;
-  pointsDelta: number;
-  reason: string;
-}): Promise<LoyaltyAccountRecord> {
+export async function adjustLoyaltyPointsInRtdb(params: any): Promise<any> {
   const cleanPhone = normalizeLoyaltyPhone(params.phone);
   if (!cleanPhone) {
     throw new Error('Please enter a valid 10-digit mobile number.');
@@ -855,18 +765,18 @@ export async function adjustLoyaltyPointsInRtdb(params: {
   const appliedDelta = nextPoints - prevPoints;
   const nowIso = new Date().toISOString();
 
-  const nextHistory: LoyaltyHistoryEntry[] = [
+  const nextHistory = [
     {
       id: `admin-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       delta: appliedDelta,
-      type: 'admin_adjust' as const,
+      type: 'admin_adjust',
       description: params.reason.trim() || 'Admin loyalty adjustment',
       timestamp: nowIso,
     },
     ...(existing?.history || []),
   ].slice(0, 50);
 
-  const nextAccount: LoyaltyAccountRecord = {
+  const nextAccount = {
     phone: cleanPhone,
     name: (params.name || existing?.name || 'Cafe Guest').trim(),
     points: nextPoints,
@@ -883,7 +793,7 @@ export async function adjustLoyaltyPointsInRtdb(params: {
 export function buildDirectWhatsappOrderUrl(
   cafeName: string,
   ownerWhatsappNumber: string,
-  order: OrderRecord,
+  order: any,
 ): string {
   const rawDigits = String(ownerWhatsappNumber ?? '').replace(/\D/g, '');
   const e164 =
@@ -893,9 +803,9 @@ export function buildDirectWhatsappOrderUrl(
         ? rawDigits
         : '918595326853';
 
-  const itemsText = order.items
+  const itemsText = (order.items || [])
     .map(
-      (i) =>
+      (i: any) =>
         `• ${i.foodName}${i.optionLabel ? ` (${i.optionLabel})` : ''} × ${i.quantity} (₹${i.lineTotal})`,
     )
     .join('\n');

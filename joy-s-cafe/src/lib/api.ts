@@ -1,5 +1,12 @@
 import { get, ref, remove, set, update } from 'firebase/database';
-import { DEFAULT_MENU_CATEGORIES } from './defaultCatalog';
+import {
+  DEFAULT_GALLERY_IMAGES,
+  DEFAULT_INSTAGRAM_CARD_SETTINGS,
+  DEFAULT_MENU_CATEGORIES,
+  DEFAULT_PUBLIC_SETTINGS,
+  DEFAULT_WIFI_SETTINGS,
+  VERIFIED_DISH_PHOTOS,
+} from './defaultCatalog';
 import {
   adjustLoyaltyPointsInRtdb,
   buildDirectWhatsappOrderUrl,
@@ -21,6 +28,33 @@ export class ApiError extends Error {
     this.name = 'ApiError';
     this.status = status;
   }
+}
+
+function getAllCatalogItems(): any[] {
+  const items: any[] = [];
+  for (const cat of DEFAULT_MENU_CATEGORIES) {
+    for (const item of cat.items) {
+      items.push({
+        ...item,
+        categoryName: cat.name,
+        categorySlug: cat.slug,
+        imageUrl: item.imageUrl || (VERIFIED_DISH_PHOTOS as any)[item.slug] || '',
+      });
+    }
+  }
+  return items;
+}
+
+function getCatalogCategories(): any[] {
+  return DEFAULT_MENU_CATEGORIES.map((cat) => ({
+    ...cat,
+    items: cat.items.map((item) => ({
+      ...item,
+      categoryName: cat.name,
+      categorySlug: cat.slug,
+      imageUrl: item.imageUrl || (VERIFIED_DISH_PHOTOS as any)[item.slug] || '',
+    })),
+  }));
 }
 
 function findCatalogItemById(rawId: string): any {
@@ -278,16 +312,24 @@ export async function apiRequest(
     return { success: true };
   }
 
-  // 6. Save Feedback to Firebase RTDB
-  if (cleanPath.includes('/feedback') && method === 'POST') {
-    const id = `fb-${Date.now()}`;
-    const entry = {
-      id,
-      ...payload,
-      createdAt: new Date().toISOString(),
-    };
-    await set(ref(rtdb, `feedback/${id}`), entry);
-    return { feedback: entry, success: true };
+  // 6. Save / Get Feedback from Firebase RTDB
+  if (cleanPath.includes('/feedback')) {
+    if (method === 'POST') {
+      const id = `fb-${Date.now()}`;
+      const entry = {
+        id,
+        ...payload,
+        createdAt: new Date().toISOString(),
+      };
+      await set(ref(rtdb, `feedback/${id}`), entry);
+      return { feedback: entry, success: true };
+    }
+    const snap = await get(ref(rtdb, 'feedback')).catch(() => null);
+    const feedback =
+      snap && snap.exists() && snap.val() && typeof snap.val() === 'object'
+        ? Object.values(snap.val())
+        : [];
+    return { feedback, items: feedback, success: true };
   }
 
   // 7. Save Settings / Tracking / Geofence to Firebase RTDB
@@ -319,7 +361,7 @@ export async function apiRequest(
         updatedAt: new Date().toISOString(),
       });
     }
-    return { success: true, settings: payload };
+    return { success: true, settings: { ...DEFAULT_PUBLIC_SETTINGS, ...payload } };
   }
 
   // 8. Admin Loyalty Adjustment
@@ -333,6 +375,55 @@ export async function apiRequest(
     return { account, success: true };
   }
 
-  // Fallback for any other static-hosted route so no 405 error occurs
-  return { success: true, ok: true };
+  // 9. Admin / Public Menu, Categories, Gallery, Customers & Dashboard Data
+  const categories = getCatalogCategories();
+  const items = getAllCatalogItems();
+  const gallery = DEFAULT_GALLERY_IMAGES.map((g) => ({
+    ...g,
+    createdAt: new Date().toISOString(),
+  }));
+
+  if (cleanPath.includes('/categories')) {
+    return {
+      categories,
+      category: { id: Date.now(), ...payload },
+      success: true,
+    };
+  }
+
+  if (cleanPath.includes('/items') || cleanPath.includes('/menu')) {
+    return {
+      categories,
+      items,
+      item: { id: Date.now(), options: [], ...payload },
+      success: true,
+    };
+  }
+
+  if (cleanPath.includes('/gallery')) {
+    return {
+      gallery,
+      images: gallery,
+      image: { id: Date.now(), ...payload },
+      success: true,
+    };
+  }
+
+  // Safe default payload containing expected arrays so no admin tab crashes with undefined[0]
+  return {
+    success: true,
+    ok: true,
+    categories,
+    items,
+    gallery,
+    orders: [],
+    customers: [],
+    feedback: [],
+    contactMessages: [],
+    notificationLogs: [],
+    loyaltyTransactions: [],
+    settings: { ...DEFAULT_PUBLIC_SETTINGS },
+    wifi: { ...DEFAULT_WIFI_SETTINGS },
+    instagramCard: { ...DEFAULT_INSTAGRAM_CARD_SETTINGS },
+  };
 }

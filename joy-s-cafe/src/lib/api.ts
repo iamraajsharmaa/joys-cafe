@@ -20,6 +20,8 @@ import {
   saveOrderToRtdb,
 } from './firebaseRtdb';
 
+const LOCAL_SETTINGS_CACHE_KEY = 'joys_cafe_saved_settings_v1';
+
 export class ApiError extends Error {
   status: number;
 
@@ -27,6 +29,26 @@ export class ApiError extends Error {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+  }
+}
+
+function readLocalCachedSettings(): Record<string, any> {
+  try {
+    const raw = localStorage.getItem(LOCAL_SETTINGS_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalCachedSettings(patch: Record<string, any>): void {
+  try {
+    const prev = readLocalCachedSettings();
+    localStorage.setItem(LOCAL_SETTINGS_CACHE_KEY, JSON.stringify({ ...prev, ...patch }));
+  } catch {
+    // Ignore storage restrictions
   }
 }
 
@@ -73,41 +95,49 @@ async function resolveSavedWhatsappSettings(): Promise<{
   ownerWhatsapp: string;
   fullSettings: any;
 }> {
-  let saved: any = {};
+  const cached = readLocalCachedSettings();
+  let rtdbSaved: any = {};
   try {
     const snap = await get(ref(rtdb, 'settings'));
     if (snap.exists() && snap.val() && typeof snap.val() === 'object') {
-      saved = snap.val();
+      rtdbSaved = snap.val();
+      writeLocalCachedSettings(rtdbSaved);
     }
   } catch {
-    // Fallback to defaults if read fails
+    // Fallback to cached/defaults if RTDB read fails
   }
 
-  const rawNum = String(
+  const saved: any = {
+    ...cached,
+    ...rtdbSaved,
+  };
+
+  const rawCc = String(saved.waOwnerCountryCode || '+91').replace(/\D/g, '') || '91';
+  let rawNum = String(
     saved.waOwnerNumber ||
       saved.ownerWhatsappNumber ||
       saved.whatsappNumber ||
       DEFAULT_PUBLIC_SETTINGS.whatsappNumber ||
-      '8595326853',
+      '8376990095',
   ).replace(/\D/g, '');
 
-  const rawCc = String(saved.waOwnerCountryCode || '+91').replace(/\D/g, '') || '91';
-  const ownerWhatsapp =
-    rawNum.length === 10
-      ? `${rawCc}${rawNum}`
-      : rawNum.length >= 11
-        ? rawNum
-        : '918595326853';
+  if (rawNum.startsWith(rawCc) && rawNum.length > 10) {
+    rawNum = rawNum.slice(rawCc.length);
+  }
+  rawNum = rawNum.replace(/^0+/, '');
 
-  const formattedDisplay =
-    rawNum.length === 10 ? `+${rawCc} ${rawNum}` : `+${ownerWhatsapp}`;
+  const localDigits = rawNum || '8376990095';
+  const ownerWhatsapp = `${rawCc}${localDigits}`;
+  const formattedDisplay = `+${rawCc} ${localDigits}`;
 
   const fullSettings = {
     ...DEFAULT_PUBLIC_SETTINGS,
     ...saved,
-    whatsappNumber: saved.whatsappNumber || formattedDisplay,
-    waOwnerCountryCode: saved.waOwnerCountryCode || `+${rawCc}`,
-    waOwnerNumber: saved.waOwnerNumber || (rawNum.length >= 10 ? rawNum.slice(-10) : '8595326853'),
+    whatsappNumber: formattedDisplay,
+    waOwnerCountryCode: `+${rawCc}`,
+    waOwnerNumber: localDigits,
+    waOwnerDisplay: formattedDisplay,
+    waOwnerE164: ownerWhatsapp,
   };
 
   return {
@@ -382,11 +412,50 @@ export async function apiRequest(
     return { feedback, items: feedback, success: true };
   }
 
-  // 7. Save / Update Settings (including WhatsApp number, Tracking, Geofence)
+  // 7. Save / Update Settings (WhatsApp number, Tracking, Geofence)
   if (
     (cleanPath.includes('/settings') || cleanPath.includes('/whatsapp')) &&
     (method === 'POST' || method === 'PUT' || method === 'PATCH')
   ) {
+    const rawCc =
+      String(payload.waOwnerCountryCode ?? payload.countryCode ?? '+91').replace(/\D/g, '') ||
+      '91';
+    let rawPhone = String(
+      payload.waOwnerNumber ??
+        payload.whatsappNumber ??
+        payload.ownerWhatsappNumber ??
+        payload.phone ??
+        payload.number ??
+        '',
+    ).replace(/\D/g, '');
+
+    if (rawPhone.startsWith(rawCc) && rawPhone.length > 10) {
+      rawPhone = rawPhone.slice(rawCc.length);
+    }
+    rawPhone = rawPhone.replace(/^0+/, '');
+
+    const settingsPatch: any = {
+      ...payload,
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (rawPhone) {
+      settingsPatch.waOwnerCountryCode = `+${rawCc}`;
+      settingsPatch.waOwnerNumber = rawPhone;
+      settingsPatch.waOwnerDisplay = `+${rawCc} ${rawPhone}`;
+      settingsPatch.waOwnerE164 = `${rawCc}${rawPhone}`;
+      settingsPatch.whatsappNumber = `+${rawCc} ${rawPhone}`;
+    }
+
+    // Save locally immediately so tab switches never revert
+    writeLocalCachedSettings(settingsPatch);
+
+    // Save to Firebase RTDB /settings
+    await update(ref(rtdb, 'settings'), settingsPatch).catch(async () => {
+      const existing = readLocalCachedSettings();
+      await set(ref(rtdb, 'settings'), { ...existing, ...settingsPatch }).catch(() => {});
+    });
+
     if (
       payload.trackingStages ||
       typeof payload.geoCheckEnabled === 'boolean' ||
@@ -404,37 +473,22 @@ export async function apiRequest(
           servedAfterSec: 360,
         },
         updatedAt: new Date().toISOString(),
-      });
-    } else {
-      const rawPhone = String(
-        payload.waOwnerNumber ??
-          payload.whatsappNumber ??
-          payload.ownerWhatsappNumber ??
-          payload.phone ??
-          payload.number ??
-          '',
-      ).replace(/\D/g, '');
-      const rawCc =
-        String(payload.waOwnerCountryCode ?? payload.countryCode ?? '+91').replace(/\D/g, '') ||
-        '91';
-
-      const settingsPatch: any = {
-        ...payload,
-        updatedAt: new Date().toISOString(),
-      };
-
-      if (rawPhone) {
-        const local10 = rawPhone.length >= 10 ? rawPhone.slice(-10) : rawPhone;
-        settingsPatch.waOwnerCountryCode = `+${rawCc}`;
-        settingsPatch.waOwnerNumber = local10;
-        settingsPatch.whatsappNumber = `+${rawCc} ${local10}`;
-      }
-
-      await update(ref(rtdb, 'settings'), settingsPatch);
+      }).catch(() => {});
     }
 
-    const { fullSettings } = await resolveSavedWhatsappSettings();
-    return { success: true, settings: fullSettings };
+    const { fullSettings, ownerWhatsapp } = await resolveSavedWhatsappSettings();
+    const testWhatsappUrl = `https://wa.me/${ownerWhatsapp}?text=${encodeURIComponent(
+      `Hello! Test order alert from ${fullSettings.cafeName || "JOY'S CAFE"} Admin Panel.`,
+    )}`;
+
+    return {
+      ok: true,
+      success: true,
+      settings: fullSettings,
+      whatsappUrl: testWhatsappUrl,
+      recipientPhone: fullSettings.waOwnerDisplay,
+      message: `Saved & opening pre-filled WhatsApp message for ${fullSettings.waOwnerDisplay}.`,
+    };
   }
 
   // 8. Admin Loyalty Adjustment

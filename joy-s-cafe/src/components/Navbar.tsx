@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Clock, Menu, ShoppingBag, X } from 'lucide-react';
+import { Clock, Menu, ShieldCheck, ShoppingBag, X } from 'lucide-react';
 import type { PageRoute } from '../types';
 
 interface NavbarProps {
@@ -68,7 +68,7 @@ export function Navbar({
         </div>
 
         {/* Zone 2: Clean Single-Line Nav Links */}
-        <nav className="hidden xl:flex items-center gap-4 text-[13px] font-medium text-[#292323]/80">
+        <nav className="hidden xl:flex items-center gap-3.5 text-[13px] font-medium text-[#292323]/80">
           {NAV_LINKS.map((link) => {
             const active = currentPage === link.page;
             return (
@@ -88,7 +88,7 @@ export function Navbar({
           })}
         </nav>
 
-        {/* Zone 3: Track My Order + Cart + Primary Action + Mobile Menu Trigger */}
+        {/* Zone 3: Track My Order + Cart + Admin + Order Now + Mobile Menu */}
         <div className="flex items-center gap-2 shrink-0">
           {activeOrderId && (
             <button
@@ -115,6 +115,15 @@ export function Navbar({
                 ({cartCount})
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSelect('admin-login')}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#711B2B]/25 bg-white text-[#711B2B] text-xs sm:text-sm font-semibold hover:bg-[#FFF5E9] hover:border-[#711B2B] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>Admin</span>
           </button>
 
           <button

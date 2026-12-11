@@ -176,7 +176,7 @@ export function AdminSettingsSection({
       const [sRes, rtdbSnap] = await Promise.all([
         apiRequest<{ settings: AdminSettingsData }>('/api/admin/settings', {
           token,
-        }),
+        }).catch(() => ({ settings: {} as AdminSettingsData })),
         get(ref(rtdb, 'settings')).catch(() => null),
       ]);
 
@@ -190,9 +190,18 @@ export function AdminSettingsSection({
         ...rtdbVal,
       };
 
+      const rawWaNumber =
+        (typeof rtdbVal.waOwnerNumber === 'string' && rtdbVal.waOwnerNumber.trim()) ||
+        (typeof rtdbVal.whatsappNumber === 'string' && rtdbVal.whatsappNumber.trim()) ||
+        merged.waOwnerNumber ||
+        merged.whatsappNumber ||
+        '8376990095';
+
       const waNorm = normalizeWaFields(
-        merged.waOwnerCountryCode || '+91',
-        merged.waOwnerNumber || merged.whatsappNumber || '8376990095',
+        (typeof rtdbVal.waOwnerCountryCode === 'string' && rtdbVal.waOwnerCountryCode.trim()) ||
+          merged.waOwnerCountryCode ||
+          '+91',
+        rawWaNumber,
       );
 
       setSettings({

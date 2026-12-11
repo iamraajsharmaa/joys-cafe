@@ -8,7 +8,7 @@ import { formatTableLabel, normalizeTrackingStages } from './orderTracking';
 const env = (import.meta.env || {}) as Record<string, string | undefined>;
 
 export const firebaseConfig = {
-  apiKey: env['VITE_FIREBASE_API_KEY'] || 'AIzaSyCc6fyzX-xrcf3q8OkBJa2Qjdc77LHMV8o',
+  apiKey: env['VITE_FIREBASE_API_KEY'] || 'AIzaSyCcGfyzX-xrcF3q8OkBJa2QjdcT7l8R98o',
   authDomain: env['VITE_FIREBASE_AUTH_DOMAIN'] || 'joy-s-cafe.firebaseapp.com',
   databaseURL:
     env['VITE_FIREBASE_DATABASE_URL'] || 'https://joy-s-cafe-default-rtdb.firebaseio.com',
@@ -16,7 +16,7 @@ export const firebaseConfig = {
   storageBucket: env['VITE_FIREBASE_STORAGE_BUCKET'] || 'joy-s-cafe.firebasestorage.app',
   messagingSenderId: env['VITE_FIREBASE_MESSAGING_SENDER_ID'] || '885994172450',
   appId: env['VITE_FIREBASE_APP_ID'] || '1:885994172450:web:4b78c1ce37d30bf5309a7b',
-  measurementId: env['VITE_FIREBASE_MEASUREMENT_ID'] || 'G-K90RTQ0888',
+  measurementId: env['VITE_FIREBASE_MEASUREMENT_ID'] || 'G-K90RTQ0B88',
 };
 
 export const firebaseApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
@@ -52,7 +52,7 @@ const VALID_STATUSES: OrderStatus[] = [
   'Cancelled',
 ];
 
-function sanitizeRtdbKey(raw: unknown): string {
+function sanitizeRtdbKey(raw: string): string {
   return String(raw ?? '').replace(/[.#$/[\]]/g, '_').trim();
 }
 
@@ -75,7 +75,7 @@ function stripUndefined<T>(value: T): T {
   return value;
 }
 
-function normalizePhone(raw: unknown): string {
+function normalizePhone(raw: string): string {
   const digits = String(raw ?? '').replace(/\D/g, '');
   if (digits.length === 12 && digits.startsWith('91')) {
     return digits.slice(2);
@@ -448,16 +448,19 @@ export function subscribeToRtdbOrders(
   );
 }
 
-function matchesOrderId(candidate: unknown, target: unknown): boolean {
+function matchesOrderId(candidate: string, target: string): boolean {
   const cleanCandidate = String(candidate ?? '').trim().toUpperCase();
   const cleanTarget = String(target ?? '').trim().toUpperCase();
   if (!cleanCandidate || !cleanTarget) return false;
   if (cleanCandidate === cleanTarget) return true;
-  if (cleanCandidate.replace(/[^A-Z0-9]/g, '') === cleanTarget.replace(/[^A-Z0-9]/g, '')) {
+  if (
+    String(cleanCandidate ?? '').replace(/[^A-Z0-9]/g, '') ===
+    String(cleanTarget ?? '').replace(/[^A-Z0-9]/g, '')
+  ) {
     return true;
   }
-  const candDigits = cleanCandidate.replace(/^JC-?/, '');
-  const targetDigits = cleanTarget.replace(/^JC-?/, '');
+  const candDigits = String(cleanCandidate ?? '').replace(/^JC-?/, '');
+  const targetDigits = String(cleanTarget ?? '').replace(/^JC-?/, '');
   return Boolean(candDigits && candDigits === targetDigits);
 }
 
@@ -466,7 +469,7 @@ export function matchOrderInList(
   orderIdInput: string,
   optionalPhone?: string,
 ): OrderRecord | null {
-  const trimmedUpper = String(orderIdInput ?? '').trim().toUpperCase();
+  const trimmedUpper = orderIdInput.trim().toUpperCase();
   if (!trimmedUpper) return null;
   const normalizedTarget = trimmedUpper.startsWith('JC-')
     ? trimmedUpper
@@ -497,7 +500,7 @@ export async function findOrderInRtdb(
   orderNumber: string,
   optionalPhone?: string,
 ): Promise<FoundRtdbOrder | null> {
-  const trimmedUpper = String(orderNumber ?? '').trim().toUpperCase();
+  const trimmedUpper = orderNumber.trim().toUpperCase();
   if (!trimmedUpper) return null;
   const normalizedTarget = trimmedUpper.startsWith('JC-')
     ? trimmedUpper
@@ -574,7 +577,7 @@ export function subscribeToRtdbOrderById(
   onOrder: (order: OrderRecord) => void,
   onMissing?: () => void,
 ): () => void {
-  const key = sanitizeRtdbKey(String(orderKeyOrNumber ?? '').trim());
+  const key = sanitizeRtdbKey(orderKeyOrNumber.trim());
   if (!key) return () => {};
   const orderRef = ref(rtdb, `orders/${key}`);
   return onValue(
@@ -600,7 +603,7 @@ export function subscribeToRtdbOrderByNumber(
   customerPhone: string,
   onOrder: (order: OrderRecord) => void,
 ): () => void {
-  const key = sanitizeRtdbKey(String(orderNumber ?? '').trim().toUpperCase());
+  const key = sanitizeRtdbKey(orderNumber.trim().toUpperCase());
   if (!key) return () => {};
   const orderRef = ref(rtdb, `orders/${key}`);
   return onValue(
@@ -640,7 +643,7 @@ export interface LoyaltyAccountRecord {
   history: LoyaltyHistoryEntry[];
 }
 
-export function normalizeLoyaltyPhone(raw: unknown): string {
+export function normalizeLoyaltyPhone(raw: string): string {
   const digits = String(raw ?? '').replace(/\D/g, '');
   if (digits.length === 12 && digits.startsWith('91')) {
     return digits.slice(2);
@@ -825,7 +828,7 @@ export async function recordOrderLoyaltyInRtdb(params: {
 
   const nextAccount: LoyaltyAccountRecord = {
     phone: cleanPhone,
-    name: String(params.name || existing?.name || 'Guest Customer').trim(),
+    name: (params.name || existing?.name || 'Guest Customer').trim(),
     points: nextPoints,
     totalSpent: (existing?.totalSpent ?? 0) + safeTotal,
     ordersCount: (existing?.ordersCount ?? 0) + 1,
@@ -867,7 +870,7 @@ export async function adjustLoyaltyPointsInRtdb(params: {
       id: `admin-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       delta: appliedDelta,
       type: 'admin_adjust' as const,
-      description: String(params.reason ?? '').trim() || 'Admin loyalty adjustment',
+      description: params.reason.trim() || 'Admin loyalty adjustment',
       timestamp: nowIso,
     },
     ...(existing?.history || []),
@@ -875,7 +878,7 @@ export async function adjustLoyaltyPointsInRtdb(params: {
 
   const nextAccount: LoyaltyAccountRecord = {
     phone: cleanPhone,
-    name: String(params.name || existing?.name || 'Cafe Guest').trim(),
+    name: (params.name || existing?.name || 'Cafe Guest').trim(),
     points: nextPoints,
     totalSpent: existing?.totalSpent ?? 0,
     ordersCount: existing?.ordersCount ?? 0,
@@ -900,7 +903,7 @@ export function buildDirectWhatsappOrderUrl(
         ? rawDigits
         : '918595326853';
 
-  const itemsText = (order.items || [])
+  const itemsText = order.items
     .map(
       (i) =>
         `• ${i.foodName}${i.optionLabel ? ` (${i.optionLabel})` : ''} × ${i.quantity} (₹${i.lineTotal})`,

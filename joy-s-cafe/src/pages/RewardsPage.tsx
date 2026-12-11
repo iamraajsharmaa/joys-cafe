@@ -363,7 +363,7 @@ export function RewardsPage({ settings, onNavigate }: RewardsPageProps) {
                         {new Date(tx.timestamp).toLocaleString('en-IN')}
                       </td>
                       <td className="py-3 px-4 text-xs capitalize font-medium">
-                        {tx.type.replace('_', ' ')}
+                        {String(tx.type ?? '').replace('_', ' ')}
                       </td>
                       <td className="py-3 px-4 text-xs sm:text-sm text-[#292323]">
                         {tx.description}

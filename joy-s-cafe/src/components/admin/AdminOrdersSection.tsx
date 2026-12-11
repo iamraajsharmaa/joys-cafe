@@ -276,7 +276,7 @@ export function AdminOrdersSection({
   };
 
   const buildCustomerWhatsAppLink = (o: OrderRecord, stageLabel: string) => {
-    const digits = o.customerPhone.replace(/\D/g, '');
+    const digits = String(o.customerPhone ?? '').replace(/\D/g, '');
     const intl = digits.length === 10 ? `91${digits}` : digits;
     const msg = encodeURIComponent(
       `JOY'S CAFE – Order Update (${o.orderNumber})\n\nHi ${o.customerName}, your order status is currently: ${stageLabel}.\nPayment: ${o.paymentMethod} (${o.paymentStatus})\n\nThank you for choosing JOY'S CAFE! ❤️`,
@@ -285,7 +285,7 @@ export function AdminOrdersSection({
   };
 
   const buildOwnerWhatsAppLink = (o: OrderRecord, stageLabel: string) => {
-    const digits = ownerWhatsappNumber.replace(/\D/g, '');
+    const digits = String(ownerWhatsappNumber ?? '').replace(/\D/g, '');
     const intl = digits.length === 10 ? `91${digits}` : digits;
     const itemsText = o.items
       .map((i) => `${i.foodName}${i.optionLabel ? ` (${i.optionLabel})` : ''} × ${i.quantity}`)
@@ -297,7 +297,7 @@ export function AdminOrdersSection({
   };
 
   const escapeHtml = (value: string) =>
-    value
+    String(value ?? '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
@@ -362,7 +362,7 @@ export function AdminOrdersSection({
       val = `'${val}`;
     }
     if (/[",\n\r]/.test(val)) {
-      return `"${val.replace(/"/g, '""')}"`;
+      return `"${String(val ?? '').replace(/"/g, '""')}"`;
     }
     return val;
   };

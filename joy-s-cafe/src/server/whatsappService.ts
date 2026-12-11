@@ -30,13 +30,13 @@ export function normalizeWhatsAppNumber(
       display: string;
     }
   | { valid: false; error: string } {
-  const countryDigits = String(countryCodeRaw || '+91').replace(/\D/g, '');
+  const countryDigits = String(countryCodeRaw ?? '+91').replace(/\D/g, '');
   if (!countryDigits || countryDigits.length < 1 || countryDigits.length > 4) {
     return { valid: false, error: 'Please select a valid country code.' };
   }
   const countryCode = `+${countryDigits}`;
 
-  let localDigits = String(localNumberRaw || '').replace(/\D/g, '');
+  let localDigits = String(localNumberRaw ?? '').replace(/\D/g, '');
   if (
     countryDigits === '91' &&
     localDigits.length === 12 &&
@@ -86,14 +86,14 @@ export function getEffectiveAdminWhatsAppRecipient(db: CafeDatabase): {
     if (parsed.valid) {
       return { e164Digits: parsed.e164Digits, display: parsed.display, source: 'database' };
     }
-    const fallbackDigits = dbLocal.replace(/\D/g, '');
+    const fallbackDigits = String(dbLocal ?? '').replace(/\D/g, '');
     if (fallbackDigits.length >= 10) {
       const full = fallbackDigits.length === 10 ? `91${fallbackDigits}` : fallbackDigits;
       return { e164Digits: full, display: `+${full}`, source: 'database' };
     }
   }
 
-  const envRaw = (process.env['WHATSAPP_OWNER_NUMBER'] || '').replace(/\D/g, '');
+  const envRaw = String(process.env['WHATSAPP_OWNER_NUMBER'] ?? '').replace(/\D/g, '');
   if (envRaw.length >= 10) {
     const full = envRaw.length === 10 ? `91${envRaw}` : envRaw;
     return { e164Digits: full, display: `+${full}`, source: 'env' };
@@ -111,7 +111,7 @@ export function buildOwnerNewOrderMessage(cafeName: string, order: OrderRecord):
     .map((i) => `${i.foodName}${i.optionLabel ? ` (${i.optionLabel})` : ''} × ${i.quantity}`)
     .join('\n- ');
 
-  const cleanTable = String(order.tableNumber || '').replace(/^table\s+/i, '').trim();
+  const cleanTable = String(order.tableNumber ?? '').replace(/^table\s+/i, '').trim();
   const tableLabel = cleanTable ? `Table ${cleanTable}` : '';
 
   const orderTypeLine =
@@ -205,7 +205,7 @@ export function buildCustomerStatusWhatsAppUrl(
 ): string | null {
   const message = buildCustomerStatusMessage(cafeName, order, status, rejectionReason);
   if (!message) return null;
-  const digits = order.customerPhone.replace(/\D/g, '');
+  const digits = String(order.customerPhone ?? '').replace(/\D/g, '');
   if (!digits) return null;
   const e164 = digits.length === 10 ? `91${digits}` : digits;
   return `https://wa.me/${e164}?text=${encodeURIComponent(message)}`;

@@ -31,7 +31,7 @@ function csvCell(raw: unknown): string {
     val = `'${val}`;
   }
   if (/[",\n\r]/.test(val)) {
-    return `"${val.replace(/"/g, '""')}"`;
+    return `"${String(val ?? '').replace(/"/g, '""')}"`;
   }
   return val;
 }

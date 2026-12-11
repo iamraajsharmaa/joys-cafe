@@ -106,7 +106,7 @@ function csvEscape(val: unknown): string {
     str = `'${str}`;
   }
   if (/[",\n\r]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
+    return `"${String(str ?? '').replace(/"/g, '""')}"`;
   }
   return str;
 }
@@ -127,7 +127,7 @@ function getYesterdayKey(): string {
 }
 
 function normalizeOrderIdForCompare(raw: string): string {
-  return raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return String(raw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
 export function createApiRouter() {

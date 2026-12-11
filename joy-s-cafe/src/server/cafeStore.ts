@@ -538,7 +538,7 @@ export function buildPublicMenuCategories(db: CafeDatabase): FoodCategory[] {
 
 export function slugify(text: string): string {
   return (
-    text
+    String(text ?? '')
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '') || `item-${Date.now()}`

@@ -10,7 +10,7 @@ interface WifiQrCodeProps {
 }
 
 function escapeWifiField(value: string): string {
-  return value.replace(/([\\;,:"])/g, '\\$1');
+  return String(value ?? '').replace(/([\\;,:"])/g, '\\$1');
 }
 
 export function buildWifiQrPayload(wifi: PublicWifiInfo): string {

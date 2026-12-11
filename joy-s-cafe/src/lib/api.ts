@@ -30,12 +30,14 @@ export async function apiRequest<T>(
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
 
-  const contentType = res.headers.get('content-type') || '';
+  const contentType = String(res.headers.get('content-type') || '').toLowerCase();
   if (!contentType.includes('application/json')) {
-    if (!res.ok) {
-      throw new ApiError(`Request failed (${res.status})`, res.status);
-    }
-    return (await res.text()) as unknown as T;
+    throw new ApiError(
+      res.ok
+        ? 'API endpoint unavailable (received non-JSON response)'
+        : `Request failed (${res.status})`,
+      res.ok ? 503 : res.status,
+    );
   }
 
   const data = (await res.json()) as T & { error?: string };

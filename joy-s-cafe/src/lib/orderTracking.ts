@@ -239,12 +239,12 @@ export function computeOrderTrackingState(
  */
 export function sanitizeTableValue(raw: string | null | undefined): string {
   if (!raw) return '';
-  let cleaned = String(raw)
+  let cleaned = String(raw ?? '')
     .replace(/[\u0000-\u001F\u007F]/g, '')
     .replace(/[^a-zA-Z0-9\s-]/g, '')
     .trim()
     .slice(0, 20);
-  cleaned = cleaned.replace(/^table\s+/i, '').trim();
+  cleaned = String(cleaned ?? '').replace(/^table\s+/i, '').trim();
   return cleaned;
 }
 

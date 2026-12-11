@@ -77,7 +77,7 @@ export function verifySessionToken(token: string): SessionPayload | null {
 }
 
 export function normalizeIndianPhone(raw: string): string | null {
-  const digits = raw.replace(/\D/g, '');
+  const digits = String(raw ?? '').replace(/\D/g, '');
   if (digits.length === 10 && /^[6-9]\d{9}$/.test(digits)) {
     return digits;
   }
@@ -92,7 +92,7 @@ export function normalizeIndianPhone(raw: string): string | null {
 
 export function sanitizeText(value: unknown, maxLen = 500): string {
   if (typeof value !== 'string') return '';
-  return value.replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, maxLen);
+  return String(value ?? '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, maxLen);
 }
 
 const rateBuckets = new Map<string, number[]>();

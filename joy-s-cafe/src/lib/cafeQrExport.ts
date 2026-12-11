@@ -143,7 +143,7 @@ export async function downloadUniversalCafeQrPng(
   ctx.fillText('Freshly prepared at your table • No app download required', width / 2, 1326);
 
   // Display clean URL badge at bottom
-  const displayUrl = targetUrl.replace(/^https?:\/\//i, '');
+  const displayUrl = String(targetUrl ?? '').replace(/^https?:\/\//i, '');
   ctx.fillStyle = '#EFE4D4';
   drawRoundedRect(ctx, 180, 1368, width - 360, 62, 14);
   ctx.fill();

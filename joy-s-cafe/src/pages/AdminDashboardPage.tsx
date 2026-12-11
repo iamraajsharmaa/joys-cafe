@@ -668,7 +668,7 @@ export function AdminDashboardPage({
     const uniquePhones = new Set<string>();
 
     for (const o of firebaseOrders) {
-      if (o.customerPhone) uniquePhones.add(o.customerPhone.replace(/\D/g, ''));
+      if (o.customerPhone) uniquePhones.add(String(o.customerPhone ?? '').replace(/\D/g, ''));
       const dayKey = toLocalDayKey(o.createdAt);
       if (dayKey === todayKey) todayOrders += 1;
 

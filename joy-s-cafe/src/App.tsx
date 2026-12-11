@@ -101,10 +101,18 @@ export default function App() {
         apiRequest<{ reviews: FeedbackEntry[] }>('/api/feedback/approved'),
         apiRequest<{ images: GalleryImageEntry[] }>('/api/gallery'),
       ]);
-      setSettings(settingsRes);
-      setCategories(menuRes.categories);
-      setReviews(revRes.reviews);
-      setGalleryImages(galRes.images);
+      if (settingsRes && typeof settingsRes === 'object' && !Array.isArray(settingsRes)) {
+        setSettings((prev) => ({ ...DEFAULT_PUBLIC_SETTINGS, ...prev, ...settingsRes }));
+      }
+      if (Array.isArray(menuRes?.categories)) {
+        setCategories(menuRes.categories);
+      }
+      if (Array.isArray(revRes?.reviews)) {
+        setReviews(revRes.reviews);
+      }
+      if (Array.isArray(galRes?.images)) {
+        setGalleryImages(galRes.images);
+      }
     } catch {
       // Keep graceful defaults if offline or initializing
     }
@@ -307,7 +315,7 @@ export default function App() {
   };
 
   const cartCount = cart.reduce((sum, entry) => sum + entry.quantity, 0);
-  const waDigits = settings.whatsappNumber.replace(/\D/g, '');
+  const waDigits = String(settings?.whatsappNumber ?? '').replace(/\D/g, '');
   const waFloatingUrl = waDigits
     ? `https://wa.me/${waDigits.length === 10 ? `91${waDigits}` : waDigits}?text=${encodeURIComponent(
         "Hello JOY'S CAFE! I would like to inquire about an order.",

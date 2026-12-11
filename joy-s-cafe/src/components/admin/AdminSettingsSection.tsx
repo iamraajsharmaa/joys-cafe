@@ -86,16 +86,16 @@ const COUNTRY_CODES = [
 ];
 
 function validateAdminWhatsappInput(countryCode: string, localNumber: string): string | null {
-  const trimmed = localNumber.trim();
+  const trimmed = String(localNumber ?? '').trim();
   if (!trimmed) {
     return 'Please enter the Admin WhatsApp Number.';
   }
-  const ccDigits = countryCode.replace(/\D/g, '') || '91';
-  let digits = trimmed.replace(/\D/g, '');
+  const ccDigits = String(countryCode ?? '').replace(/\D/g, '') || '91';
+  let digits = String(trimmed ?? '').replace(/\D/g, '');
   if (digits.startsWith(ccDigits) && digits.length > 10) {
     digits = digits.slice(ccDigits.length);
   }
-  digits = digits.replace(/^0+/, '');
+  digits = String(digits ?? '').replace(/^0+/, '');
   if (ccDigits === '91') {
     if (!/^[6-9]\d{9}$/.test(digits)) {
       return 'Please enter a valid 10-digit Indian mobile number starting with 6–9.';

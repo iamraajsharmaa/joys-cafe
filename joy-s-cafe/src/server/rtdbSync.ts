@@ -2,10 +2,10 @@ import type { OrderRecord, OrderStatus, TrackingStageConfig } from '../types.ts'
 import { formatTableLabel, normalizeTrackingStages } from '../lib/orderTracking.ts';
 import type { CafeDatabase } from './cafeStore.ts';
 
-const RTDB_BASE_URL = (
+const RTDB_BASE_URL = String(
   process.env['FIREBASE_DATABASE_URL'] ||
-  process.env['VITE_FIREBASE_DATABASE_URL'] ||
-  'https://joy-s-cafe-default-rtdb.firebaseio.com'
+    process.env['VITE_FIREBASE_DATABASE_URL'] ||
+    'https://joy-s-cafe-default-rtdb.firebaseio.com',
 ).replace(/\/+$/, '');
 
 const VALID_STATUSES: OrderStatus[] = [
@@ -24,7 +24,7 @@ const VALID_STATUSES: OrderStatus[] = [
 ];
 
 function sanitizeRtdbKey(raw: string): string {
-  return raw.replace(/[.#$/[\]]/g, '_').trim();
+  return String(raw ?? '').replace(/[.#$/[\]]/g, '_').trim();
 }
 
 function stripUndefined<T>(value: T): T {
@@ -284,7 +284,9 @@ export async function syncOrdersWithRtdb(
     const existing = localByNumber.get(key);
     if (!existing) {
       let customerId = rOrd.customerId;
-      const phone = rOrd.customerPhone.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+      const phone = String(rOrd.customerPhone ?? '')
+        .replace(/\D/g, '')
+        .replace(/^91(?=\d{10}$)/, '');
       if (phone) {
         let cust = db.customers.find((c) => c.phone === phone);
         if (!cust) {
@@ -557,7 +559,7 @@ export interface ServerRtdbLoyaltyAccount {
 }
 
 export function normalizeServerLoyaltyPhone(raw: unknown): string {
-  const digits = String(raw || '').replace(/\D/g, '');
+  const digits = String(raw ?? '').replace(/\D/g, '');
   if (digits.length === 12 && digits.startsWith('91')) {
     return digits.slice(2);
   }

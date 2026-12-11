@@ -43,7 +43,7 @@ export function ContactPage({ settings }: ContactPageProps) {
     }
   };
 
-  const whatsappDigits = settings.whatsappNumber.replace(/\D/g, '');
+  const whatsappDigits = String(settings?.whatsappNumber ?? '').replace(/\D/g, '');
   const whatsappUrl = whatsappDigits
     ? `https://wa.me/${whatsappDigits.length === 10 ? `91${whatsappDigits}` : whatsappDigits}`
     : '';

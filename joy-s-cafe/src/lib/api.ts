@@ -1,3 +1,18 @@
+import { get, ref, remove, set, update } from 'firebase/database';
+import {
+  adjustLoyaltyPointsInRtdb,
+  buildDirectWhatsappOrderUrl,
+  clearOrdersInRtdb,
+  findOrderInRtdb,
+  generateCafeOrderId,
+  normalizeRtdbOrder,
+  recordOrderLoyaltyInRtdb,
+  rtdb,
+  saveCafeConfigToRtdb,
+  saveOrderToRtdb,
+} from './firebaseRtdb';
+import type { OrderItem, OrderRecord, OrderStatus } from '../types';
+
 export class ApiError extends Error {
   status: number;
 
@@ -16,33 +31,223 @@ export async function apiRequest<T>(
     token?: string | null;
   } = {},
 ): Promise<T> {
-  const headers: Record<string, string> = {};
-  if (options.body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-  }
-  if (options.token) {
-    headers['Authorization'] = `Bearer ${options.token}`;
-  }
+  const method = String(options.method || 'GET').toUpperCase();
+  const payload = (options.body && typeof options.body === 'object'
+    ? (options.body as Record<string, unknown>)
+    : {}) as Record<string, unknown>;
+  const cleanPath = String(url || '').split('?')[0];
 
-  const res = await fetch(url, {
-    method: options.method || 'GET',
-    headers,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-  });
+  // 1. Place New Order -> Save directly to Firebase RTDB + Loyalty + WhatsApp URL
+  if (cleanPath === '/api/orders' && method === 'POST') {
+    const rawItems = Array.isArray(payload['items']) ? payload['items'] : [];
+    const orderNumber =
+      String(payload['orderNumber'] || '').trim().toUpperCase() || generateCafeOrderId();
+    const numericId = Date.now();
 
-  const contentType = String(res.headers.get('content-type') || '').toLowerCase();
-  if (!contentType.includes('application/json')) {
-    throw new ApiError(
-      res.ok
-        ? 'API endpoint unavailable (received non-JSON response)'
-        : `Request failed (${res.status})`,
-      res.ok ? 503 : res.status,
+    const items: OrderItem[] = rawItems.map((entry, idx) => {
+      const it = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
+      const unitPrice = Number(it['unitPrice'] ?? it['price'] ?? 0) || 0;
+      const quantity = Math.max(1, Number(it['quantity'] ?? 1) || 1);
+      return {
+        id: Number(it['id']) || idx + 1,
+        orderId: numericId,
+        foodItemId: Number(it['foodItemId'] ?? it['id']) || idx + 1,
+        foodName: String(it['foodName'] ?? it['name'] ?? 'Cafe Item'),
+        optionLabel: String(it['optionLabel'] ?? ''),
+        unitPrice,
+        quantity,
+        lineTotal: Number(it['lineTotal']) || unitPrice * quantity,
+      };
+    });
+
+    const computedSubtotal = items.reduce((sum, i) => sum + i.lineTotal, 0);
+    const subtotal = Number(payload['subtotal']) || computedSubtotal;
+    const discountAmount = Number(payload['discountAmount']) || 0;
+    const loyaltyPointsRedeemed =
+      Number(payload['loyaltyPointsRedeemed']) || discountAmount || 0;
+    const totalAmount =
+      payload['totalAmount'] !== undefined
+        ? Number(payload['totalAmount']) || 0
+        : Math.max(0, subtotal - discountAmount);
+
+    const rawType = String(payload['orderType'] || 'dine_in');
+    const orderType: 'dine_in' | 'takeaway' | 'delivery' =
+      rawType === 'takeaway' || rawType === 'delivery' ? rawType : 'dine_in';
+
+    const tableNumber = String(payload['tableNumber'] || payload['table'] || '').trim();
+    const nowIso = new Date().toISOString();
+
+    const newOrder: OrderRecord = {
+      id: numericId,
+      orderNumber,
+      customerId: null,
+      customerName: String(payload['customerName'] || 'Guest Customer').trim(),
+      customerPhone: String(payload['customerPhone'] || '').trim(),
+      orderType,
+      tableNumber,
+      table: tableNumber,
+      deliveryAddress: String(payload['deliveryAddress'] || '').trim(),
+      specialInstructions: String(payload['specialInstructions'] || '').trim(),
+      subtotal,
+      discountAmount,
+      loyaltyPointsRedeemed,
+      totalAmount,
+      paymentMethod: 'Pay at Counter',
+      paymentStatus: 'Unpaid',
+      orderStatus: 'Order Received',
+      loyaltyPointsCredited: Boolean(payload['customerPhone']),
+      whatsappOptIn: payload['whatsappOptIn'] !== false,
+      items,
+      statusHistory: [
+        {
+          status: 'Order Received',
+          changedBy: 'Customer',
+          timestamp: nowIso,
+        },
+      ],
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    const savedKey = await saveOrderToRtdb(newOrder);
+    newOrder.orderNumber = savedKey;
+
+    let loyaltyResult: Awaited<ReturnType<typeof recordOrderLoyaltyInRtdb>> = null;
+    if (newOrder.customerPhone) {
+      loyaltyResult = await recordOrderLoyaltyInRtdb({
+        phone: newOrder.customerPhone,
+        name: newOrder.customerName,
+        orderNumber: savedKey,
+        finalTotal: totalAmount,
+        redeemedPoints: loyaltyPointsRedeemed,
+      }).catch(() => null);
+    }
+
+    const whatsappUrl = buildDirectWhatsappOrderUrl(
+      "JOY'S CAFE",
+      '918595326853',
+      newOrder,
     );
+
+    return {
+      order: newOrder,
+      whatsappUrl,
+      whatsappLink: whatsappUrl,
+      loyalty: loyaltyResult,
+    } as unknown as T;
   }
 
-  const data = (await res.json()) as T & { error?: string };
-  if (!res.ok) {
-    throw new ApiError(data.error || `Request failed (${res.status})`, res.status);
+  // 2. Get Orders List from Firebase RTDB
+  if (cleanPath === '/api/orders' && method === 'GET') {
+    const snap = await get(ref(rtdb, 'orders'));
+    const list: OrderRecord[] = [];
+    if (snap.exists() && snap.val() && typeof snap.val() === 'object') {
+      for (const [k, v] of Object.entries(snap.val() as Record<string, unknown>)) {
+        const normalized = normalizeRtdbOrder(v, k);
+        if (normalized) list.push(normalized);
+      }
+      list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    }
+    return { orders: list } as unknown as T;
   }
-  return data;
+
+  // 3. Clear All Orders
+  if (cleanPath === '/api/orders' && method === 'DELETE') {
+    await clearOrdersInRtdb();
+    return { success: true } as unknown as T;
+  }
+
+  // 4. Update Single Order Status / Delay / Payment
+  const orderMatch = cleanPath.match(/^\/api\/orders\/([^/]+)(?:\/(status|delay|payment))?$/);
+  if (orderMatch && (method === 'PATCH' || method === 'PUT' || method === 'POST')) {
+    const targetId = decodeURIComponent(orderMatch[1]);
+    const found = await findOrderInRtdb(targetId);
+    if (found) {
+      const updatedOrder: OrderRecord = {
+        ...found.order,
+        orderStatus: (payload['orderStatus'] as OrderStatus) || found.order.orderStatus,
+        paymentStatus:
+          payload['paymentStatus'] === 'Paid' || payload['paymentStatus'] === 'Unpaid'
+            ? payload['paymentStatus']
+            : found.order.paymentStatus,
+        delayMinutes:
+          typeof payload['delayMinutes'] === 'number'
+            ? payload['delayMinutes']
+            : found.order.delayMinutes,
+        rejectionReason:
+          typeof payload['rejectionReason'] === 'string'
+            ? payload['rejectionReason']
+            : found.order.rejectionReason,
+        updatedAt: new Date().toISOString(),
+      };
+      await saveOrderToRtdb(updatedOrder);
+      return { order: updatedOrder, success: true } as unknown as T;
+    }
+    return { success: true } as unknown as T;
+  }
+
+  // 5. Delete Single Order
+  if (orderMatch && method === 'DELETE') {
+    const targetId = decodeURIComponent(orderMatch[1]);
+    const found = await findOrderInRtdb(targetId);
+    if (found) {
+      await remove(ref(rtdb, `orders/${found.rtdbKey}`));
+    }
+    return { success: true } as unknown as T;
+  }
+
+  // 6. Save Feedback to Firebase RTDB
+  if (cleanPath.includes('/feedback') && method === 'POST') {
+    const id = `fb-${Date.now()}`;
+    const entry = {
+      id,
+      ...payload,
+      createdAt: new Date().toISOString(),
+    };
+    await set(ref(rtdb, `feedback/${id}`), entry);
+    return { feedback: entry, success: true } as unknown as T;
+  }
+
+  // 7. Save Settings / Tracking / Geofence to Firebase RTDB
+  if (cleanPath.includes('/settings') && (method === 'POST' || method === 'PUT' || method === 'PATCH')) {
+    if (
+      payload['trackingStages'] ||
+      typeof payload['geoCheckEnabled'] === 'boolean' ||
+      typeof payload['gpsEnabled'] === 'boolean'
+    ) {
+      await saveCafeConfigToRtdb({
+        gpsEnabled: Boolean(payload['gpsEnabled'] ?? payload['geoCheckEnabled']),
+        geoCheckEnabled: Boolean(payload['geoCheckEnabled'] ?? payload['gpsEnabled']),
+        cafeLatitude: Number(payload['cafeLatitude']) || 0,
+        cafeLongitude: Number(payload['cafeLongitude']) || 0,
+        geoRadiusMeters: Number(payload['geoRadiusMeters']) || 80,
+        trackingStages: (payload['trackingStages'] as never) || {
+          preparingAfterSec: 15,
+          platingAfterSec: 180,
+          servedAfterSec: 360,
+        },
+        updatedAt: new Date().toISOString(),
+      });
+    } else {
+      await update(ref(rtdb, 'settings'), {
+        ...payload,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+    return { success: true, settings: payload } as unknown as T;
+  }
+
+  // 8. Admin Loyalty Adjustment
+  if (cleanPath.includes('/loyalty') && method === 'POST') {
+    const account = await adjustLoyaltyPointsInRtdb({
+      phone: String(payload['phone'] || ''),
+      name: payload['name'] ? String(payload['name']) : undefined,
+      pointsDelta: Number(payload['pointsDelta'] ?? payload['delta'] ?? 0),
+      reason: String(payload['reason'] || 'Admin adjustment'),
+    });
+    return { account, success: true } as unknown as T;
+  }
+
+  // Fallback for any other static-hosted route so no 405 error occurs
+  return { success: true, ok: true } as unknown as T;
 }

@@ -173,7 +173,7 @@ export function AdminDashboardPage({
   const handleDownloadCafeQr = useCallback(async () => {
     setDownloadingQr(true);
     try {
-      await downloadUniversalCafeQrPng("JOY'S CAFE");
+      await downloadUniversalCafeQrPng('RAJ FOOD');
     } catch {
       // Ignore transient canvas errors
     } finally {
@@ -266,7 +266,7 @@ export function AdminDashboardPage({
                 playOrderChime();
               }
               showBrowserOrderNotification(
-                `New Order ${ord.orderNumber} – JOY'S CAFE`,
+                `New Order ${ord.orderNumber} – RAJ FOOD`,
                 `${ord.customerName} · ₹${ord.totalAmount} (Automatic Tracking Started)`,
               );
             }
@@ -404,7 +404,7 @@ export function AdminDashboardPage({
           <div className="flex items-center gap-3 min-w-0">
             <div>
               <p className="font-display text-lg sm:text-xl font-bold text-white leading-tight">
-                JOY&apos;S CAFE
+                RAJ FOOD
               </p>
               <p className="text-[11px] text-[#C7A36A]">
                 Admin Control Panel · Signed in as{' '}
@@ -447,7 +447,7 @@ export function AdminDashboardPage({
               type="button"
               disabled={downloadingQr}
               onClick={() => void handleDownloadCafeQr()}
-              title="Download high-resolution Universal Cafe QR PNG"
+              title="Download high-resolution Universal QR PNG"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#C7A36A] text-[#292323] hover:bg-[#d8b882] text-xs font-semibold transition-colors disabled:opacity-60 cursor-pointer"
             >
               {downloadingQr ? (
@@ -771,7 +771,7 @@ export function AdminDashboardPage({
               This will permanently delete the entire{' '}
               <code className="font-mono-num text-[#711B2B]">/orders</code> node from Firebase
               Realtime Database and immediately reset the Admin Dashboard to{' '}
-              <strong>0 orders</strong> and <strong>₹0 revenue</strong>. Menu items and cafe
+              <strong>0 orders</strong> and <strong>₹0 revenue</strong>. Menu items and
               settings will not be affected.
             </p>
 

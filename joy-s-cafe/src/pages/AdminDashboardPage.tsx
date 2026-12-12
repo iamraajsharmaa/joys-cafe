@@ -4,7 +4,6 @@ import {
   BarChart3,
   Bell,
   BellRing,
-  Camera,
   ChevronDown,
   ChevronUp,
   ClipboardList,
@@ -34,7 +33,6 @@ import {
   adjustLoyaltyPointsInRtdb,
   clearOrdersInRtdb,
   normalizeLoyaltyPhone,
-  rtdb,
   subscribeToRtdbLoyaltyAccounts,
   subscribeToRtdbOrders,
   subscribeToRtdbTrackingStages,
@@ -62,14 +60,12 @@ import type {
 import { AdminOrdersSection } from '../components/admin/AdminOrdersSection';
 import { AdminAnalyticsSection } from '../components/admin/AdminAnalyticsSection';
 import { AdminSettingsSection } from '../components/admin/AdminSettingsSection';
-import { AdminGallerySection } from '../components/admin/AdminGallerySection';
 import { AdminWifiInstagramSection } from '../components/admin/AdminWifiInstagramSection';
 
 type AdminTab =
   | 'dashboard'
   | 'new-orders'
   | 'orders'
-  | 'gallery'
   | 'customers'
   | 'reports'
   | 'analytics'
@@ -134,7 +130,6 @@ const SIDEBAR_ITEMS: Array<{ id: AdminTab; label: string; icon: typeof LayoutDas
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'new-orders', label: 'New Orders', icon: BellRing },
   { id: 'orders', label: 'All Orders', icon: ClipboardList },
-  { id: 'gallery', label: 'Gallery', icon: Camera },
   { id: 'customers', label: 'Customers', icon: Users },
   { id: 'reports', label: 'Sales Reports', icon: FileSpreadsheet },
   { id: 'analytics', label: 'Analytics', icon: BarChart3 },
@@ -157,7 +152,6 @@ export function AdminDashboardPage({
   const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  // Orders & Loyalty are strictly synced live from Firebase Realtime Database (/orders & /loyalty)
   const [rtdbOrders, setRtdbOrders] = useState<OrderRecord[]>([]);
   const [rtdbLoyaltyAccounts, setRtdbLoyaltyAccounts] = useState<LoyaltyAccountRecord[]>([]);
   const [rtdbSyncError, setRtdbSyncError] = useState('');
@@ -181,7 +175,6 @@ export function AdminDashboardPage({
     text: string;
   } | null>(null);
 
-  // Alerts & Permissions
   const [liveAlert, setLiveAlert] = useState<OrderRecord | null>(null);
   const [notifPermission, setNotifPermission] = useState<string>(
     typeof window !== 'undefined' && 'Notification' in window
@@ -189,7 +182,6 @@ export function AdminDashboardPage({
       : 'unsupported',
   );
 
-  // Customers & Loyalty Manual Adjustment UI
   const [customerSearch, setCustomerSearch] = useState('');
   const [expandedCustomerId, setExpandedCustomerId] = useState<number | null>(null);
   const [adjustCustomer, setAdjustCustomer] = useState<AdminCustomerRow | null>(null);
@@ -201,7 +193,6 @@ export function AdminDashboardPage({
   const [adjustSaving, setAdjustSaving] = useState(false);
   const [customerNotice, setCustomerNotice] = useState('');
 
-  // Feedback UI
   const [fbStatusFilter, setFbStatusFilter] = useState('all');
   const [fbRatingFilter, setFbRatingFilter] = useState('all');
   const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
@@ -1085,17 +1076,6 @@ export function AdminDashboardPage({
               viewMode={activeTab === 'new-orders' ? 'new' : 'all'}
               onRefresh={() => void loadCoreData()}
               onRequestClearAllOrders={() => setShowClearOrdersModal(true)}
-            />
-          )}
-
-          {activeTab === 'gallery' && (
-            <AdminGallerySection
-              token={session.token}
-              refreshKey={refreshVersion}
-              onRefresh={() => {
-                void loadCoreData();
-                onStorefrontRefresh();
-              }}
             />
           )}
 

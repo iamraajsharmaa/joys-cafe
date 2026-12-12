@@ -9,7 +9,6 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
-  Menu,
   MessageCircle,
   QrCode,
   RefreshCw,
@@ -85,7 +84,7 @@ interface DashboardStats {
   totalCustomers: number;
 }
 
-const SIDEBAR_ITEMS: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashboard }> = [
+const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'new-orders', label: 'New Orders', icon: BellRing },
   { id: 'orders', label: 'All Orders', icon: ClipboardList },
@@ -104,7 +103,6 @@ export function AdminDashboardPage({
   onSessionUpdated,
 }: AdminDashboardPageProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
-  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const [rtdbOrders, setRtdbOrders] = useState<OrderRecord[]>([]);
   const [rtdbSyncError, setRtdbSyncError] = useState('');
@@ -403,137 +401,30 @@ export function AdminDashboardPage({
     liveStats.acceptedOrders;
 
   return (
-    <div className="min-h-screen bg-[#FFF5E9]/45 flex">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col bg-[#4B101C] text-[#FFF5E9] shrink-0">
-        <div className="p-6 border-b border-[#C7A36A]/25">
-          <p className="font-display text-xl font-bold text-white">JOY&apos;S CAFE</p>
-          <p className="text-xs text-[#C7A36A] mt-0.5">Admin Control Panel</p>
-        </div>
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-          {SIDEBAR_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-[#711B2B] text-white border border-[#C7A36A]/40'
-                    : 'text-[#FFF5E9]/80 hover:bg-[#711B2B]/50 hover:text-white'
-                }`}
-              >
-                <span className="flex items-center gap-3 min-w-0">
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
-                </span>
-                {item.id === 'new-orders' && pendingAcceptanceCount > 0 && (
-                  <span className="font-mono-num text-[11px] font-bold px-2 py-0.5 rounded bg-[#C7A36A] text-[#292323] shrink-0">
-                    {pendingAcceptanceCount}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-        <div className="p-4 border-t border-[#C7A36A]/20">
-          <p className="text-xs text-[#FFF5E9]/70 truncate">
-            Signed in as <strong className="text-white">{session.displayName}</strong>
-          </p>
-          {session.email && (
-            <p className="text-[11px] text-[#C7A36A] truncate mb-2.5">{session.email}</p>
-          )}
-          <button
-            type="button"
-            onClick={onLogout}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            Logout
-          </button>
-        </div>
-      </aside>
-
-      {/* Mobile Sidebar Drawer */}
-      {sidebarOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div className="fixed inset-0 bg-black/50" onClick={() => setSidebarOpen(false)} />
-          <aside className="relative z-10 w-64 bg-[#4B101C] text-[#FFF5E9] flex flex-col h-full">
-            <div className="p-5 border-b border-[#C7A36A]/25 flex items-center justify-between">
-              <span className="font-display text-lg font-bold text-white">JOY&apos;S CAFE</span>
-              <button type="button" onClick={() => setSidebarOpen(false)}>
-                <X className="w-5 h-5" />
-              </button>
+    <div className="min-h-screen bg-[#FFF5E9]/45 flex flex-col">
+      {/* Top Sticky Header + Horizontal Navigation Bar */}
+      <header className="sticky top-0 z-30 shadow-sm">
+        {/* Primary Top Bar */}
+        <div className="bg-[#4B101C] text-[#FFF5E9] px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-[#C7A36A]/25">
+          <div className="flex items-center gap-3 min-w-0">
+            <div>
+              <p className="font-display text-lg sm:text-xl font-bold text-white leading-tight">
+                JOY&apos;S CAFE
+              </p>
+              <p className="text-[11px] text-[#C7A36A]">
+                Admin Control Panel · Signed in as{' '}
+                <strong className="text-white">{session.displayName}</strong>
+              </p>
             </div>
-            <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-              {SIDEBAR_ITEMS.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveTab(item.id);
-                      setSidebarOpen(false);
-                    }}
-                    className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-sm font-medium ${
-                      activeTab === item.id ? 'bg-[#711B2B] text-white' : 'text-[#FFF5E9]/85'
-                    }`}
-                  >
-                    <span className="flex items-center gap-3 min-w-0">
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{item.label}</span>
-                    </span>
-                    {item.id === 'new-orders' && pendingAcceptanceCount > 0 && (
-                      <span className="font-mono-num text-[11px] font-bold px-2 py-0.5 rounded bg-[#C7A36A] text-[#292323]">
-                        {pendingAcceptanceCount}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
-            <div className="p-4 border-t border-[#C7A36A]/20">
-              <button
-                type="button"
-                onClick={onLogout}
-                className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-white/10 text-xs font-semibold text-white"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                Logout
-              </button>
-            </div>
-          </aside>
-        </div>
-      )}
-
-      {/* Main Content Workspace */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Utility Header */}
-        <header className="bg-white border-b border-[#711B2B]/12 px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sticky top-0 z-30">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setSidebarOpen(true)}
-              className="lg:hidden p-2 rounded-lg border border-[#711B2B]/20 text-[#711B2B]"
-              aria-label="Open admin menu"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-            <h1 className="font-display text-lg sm:text-xl font-bold text-[#292323]">
-              {SIDEBAR_ITEMS.find((s) => s.id === activeTab)?.label || 'Dashboard'}
-            </h1>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               disabled={refreshing}
               onClick={() => void handleRefreshAllData()}
               title="Refresh all admin panel data"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#711B2B]/25 bg-[#FFF5E9] text-xs font-semibold text-[#711B2B] hover:bg-[#711B2B] hover:text-white transition-colors disabled:opacity-60 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition-colors disabled:opacity-60 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
               <span>{refreshing ? 'Refreshing...' : 'Refresh Data'}</span>
@@ -542,7 +433,7 @@ export function AdminDashboardPage({
               <button
                 type="button"
                 onClick={() => void handleEnableBrowserNotif()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#711B2B]/25 bg-[#FFF5E9] text-xs font-semibold text-[#711B2B] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#C7A36A] text-[#292323] text-xs font-semibold cursor-pointer"
               >
                 <Bell className="w-3.5 h-3.5" />
                 Enable Alerts
@@ -552,9 +443,9 @@ export function AdminDashboardPage({
               type="button"
               onClick={() => playOrderChime()}
               title="Test order chime sound"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#711B2B]/20 text-xs font-medium text-[#292323] hover:bg-[#FFF5E9] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium text-white cursor-pointer"
             >
-              <Volume2 className="w-3.5 h-3.5 text-[#711B2B]" />
+              <Volume2 className="w-3.5 h-3.5 text-[#C7A36A]" />
               <span className="hidden sm:inline">Test Sound</span>
             </button>
             <button
@@ -562,7 +453,7 @@ export function AdminDashboardPage({
               disabled={downloadingQr}
               onClick={() => void handleDownloadCafeQr()}
               title="Download high-resolution Universal Cafe QR PNG"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#711B2B]/30 bg-[#FFF5E9] text-xs font-semibold text-[#711B2B] hover:bg-[#711B2B] hover:text-white transition-colors disabled:opacity-60 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#C7A36A] text-[#292323] hover:bg-[#d8b882] text-xs font-semibold transition-colors disabled:opacity-60 cursor-pointer"
             >
               {downloadingQr ? (
                 <Download className="w-3.5 h-3.5 animate-bounce" />
@@ -573,17 +464,9 @@ export function AdminDashboardPage({
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('reports')}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#711B2B] text-white text-xs font-semibold hover:bg-[#4B101C] cursor-pointer"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              Sales Reports
-            </button>
-            <button
-              type="button"
               onClick={() => setShowClearOrdersModal(true)}
               title="Delete all orders from Firebase /orders"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-300 bg-red-50 text-xs font-semibold text-red-800 hover:bg-red-700 hover:text-white transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600/90 hover:bg-red-700 text-xs font-semibold text-white transition-colors cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span className="hidden md:inline">Clear All Orders</span>
@@ -592,18 +475,60 @@ export function AdminDashboardPage({
               type="button"
               onClick={onLogout}
               title="Sign out of Admin Dashboard"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-xs font-semibold text-red-800 hover:bg-red-100 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition-colors cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Logout</span>
+              <span>Logout</span>
             </button>
           </div>
-        </header>
+        </div>
 
+        {/* Horizontal Navigation Tabs Row */}
+        <nav
+          aria-label="Admin sections"
+          className="bg-white border-b border-[#711B2B]/15 px-3 sm:px-6 py-2 overflow-x-auto"
+        >
+          <div className="max-w-7xl mx-auto flex items-center gap-1.5 min-w-max">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    active
+                      ? 'bg-[#711B2B] text-white shadow-xs'
+                      : 'text-[#292323]/75 hover:bg-[#FFF5E9] hover:text-[#711B2B]'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
+                  {item.id === 'new-orders' && pendingAcceptanceCount > 0 && (
+                    <span
+                      className={`font-mono-num text-[11px] font-bold px-1.5 py-0.2 rounded ${
+                        active
+                          ? 'bg-[#C7A36A] text-[#292323]'
+                          : 'bg-[#711B2B] text-white'
+                      }`}
+                    >
+                      {pendingAcceptanceCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      </header>
+
+      {/* Main Content Workspace */}
+      <div className="flex-1 flex flex-col min-w-0">
         {/* Clear All Orders Feedback / Firebase Sync Error Banner */}
         {clearOrdersBanner && (
           <div
-            className={`mx-4 sm:mx-6 mt-4 rounded-xl px-4 py-3 text-xs sm:text-sm border flex items-center justify-between gap-3 ${
+            className={`mx-4 sm:mx-6 mt-4 rounded-xl px-4 py-3 text-xs sm:text-sm border flex items-center justify-between gap-3 max-w-7xl w-full self-center ${
               clearOrdersBanner.type === 'ok'
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                 : 'bg-red-50 border-red-200 text-red-900'
@@ -621,7 +546,7 @@ export function AdminDashboardPage({
         )}
 
         {rtdbSyncError && (
-          <div className="mx-4 sm:mx-6 mt-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 px-4 py-3 text-xs sm:text-sm">
+          <div className="mx-4 sm:mx-6 mt-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 px-4 py-3 text-xs sm:text-sm max-w-7xl w-full self-center">
             Firebase Realtime Database <code className="font-mono-num">/orders</code> sync notice:{' '}
             {rtdbSyncError}
           </div>
@@ -629,7 +554,7 @@ export function AdminDashboardPage({
 
         {/* Live New Order Banner */}
         {liveAlert && (
-          <div className="mx-4 sm:mx-6 mt-4 rounded-xl bg-[#711B2B] text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-lg">
+          <div className="mx-4 sm:mx-6 mt-4 rounded-xl bg-[#711B2B] text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-lg max-w-7xl w-full self-center">
             <div className="text-sm">
               <span className="font-bold text-[#C7A36A] mr-2">NEW LIVE ORDER:</span>
               <span className="font-mono-num font-semibold">{liveAlert.orderNumber}</span> ·{' '}

@@ -145,7 +145,7 @@ export function normalizeRtdbOrder(raw: any, fallbackKey?: string): any {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const d = raw;
 
-  const orderNumber = String(d['orderNumber'] || fallbackKey || '').trim();
+  const orderNumber = String(d['orderNumber'] || d['orderId'] || fallbackKey || '').trim();
   if (!orderNumber) return null;
 
   const rawCreated = d['createdAt'];
@@ -245,7 +245,8 @@ export function generateCafeOrderId(): string {
 }
 
 export async function saveOrderToRtdb(order: any): Promise<string> {
-  const rawOrderId = String(order.orderNumber || '').trim().toUpperCase();
+  const existing = order.orderNumber ? await findOrderInRtdb(order.orderNumber).catch(() => null) : null;
+  const rawOrderId = String(existing?.rtdbKey || order.orderNumber || '').trim().toUpperCase();
   const formattedOrderId = rawOrderId || generateCafeOrderId();
   const key = sanitizeRtdbKey(formattedOrderId) || generateCafeOrderId();
   const parsedCreatedMs = new Date(order.createdAt).getTime();

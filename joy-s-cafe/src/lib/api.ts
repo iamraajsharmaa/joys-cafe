@@ -22,6 +22,7 @@ import {
 
 const LOCAL_SETTINGS_CACHE_KEY = 'joys_cafe_saved_settings_v1';
 const LOCAL_WIFI_CACHE_KEY = 'joys_cafe_saved_wifi_v1';
+const LOCAL_INSTA_CACHE_KEY = 'joys_cafe_saved_insta_v1';
 
 export class ApiError extends Error {
   status: number;
@@ -118,6 +119,38 @@ async function resolveSavedWifiSettings(): Promise<any> {
   };
 }
 
+async function resolveSavedInstagramSettings(): Promise<any> {
+  const cached = readLocalJson(LOCAL_INSTA_CACHE_KEY);
+  let rtdbInsta: any = {};
+  try {
+    const snap = await get(ref(rtdb, 'settings/instagramCard'));
+    if (snap.exists() && snap.val() && typeof snap.val() === 'object') {
+      rtdbInsta = snap.val();
+      writeLocalJson(LOCAL_INSTA_CACHE_KEY, rtdbInsta);
+    }
+  } catch {
+    // Fallback to cached/defaults
+  }
+  const base: any = DEFAULT_INSTAGRAM_CARD_SETTINGS || {};
+  const merged: any = {
+    ...base,
+    ...cached,
+    ...rtdbInsta,
+  };
+  return {
+    ...merged,
+    handle: String(merged.handle ?? base.handle ?? '@joyscafe'),
+    instagramUrl: String(merged.instagramUrl ?? base.instagramUrl ?? 'https://instagram.com'),
+    profileUrl: String(merged.profileUrl ?? merged.instagramUrl ?? base.profileUrl ?? 'https://instagram.com'),
+    headline: String(merged.headline ?? base.headline ?? "Follow JOY'S CAFE on Instagram"),
+    subtitle: String(merged.subtitle ?? base.subtitle ?? 'Scan to follow us for daily specials!'),
+    ctaText: String(merged.ctaText ?? base.ctaText ?? 'Follow Us'),
+    qrUrl: String(merged.qrUrl ?? merged.instagramUrl ?? base.qrUrl ?? 'https://instagram.com'),
+    isEnabled: typeof merged.isEnabled === 'boolean' ? merged.isEnabled : true,
+    qrVersion: Number(merged.qrVersion) || 1,
+  };
+}
+
 async function resolveSavedWhatsappSettings(): Promise<{
   cafeName: string;
   ownerWhatsapp: string;
@@ -158,11 +191,13 @@ async function resolveSavedWhatsappSettings(): Promise<{
   const ownerWhatsapp = `${rawCc}${localDigits}`;
   const formattedDisplay = `+${rawCc} ${localDigits}`;
   const wifi = await resolveSavedWifiSettings();
+  const instagramCard = await resolveSavedInstagramSettings();
 
   const fullSettings = {
     ...DEFAULT_PUBLIC_SETTINGS,
     ...saved,
     wifi,
+    instagramCard,
     whatsappNumber: formattedDisplay,
     waOwnerCountryCode: `+${rawCc}`,
     waOwnerNumber: localDigits,
@@ -448,7 +483,38 @@ export async function apiRequest(
     return { feedback, items: feedback, success: true };
   }
 
-  // 6b. Wi-Fi Settings Save & Load (/api/admin/wifi or /api/wifi)
+  // 6a. Contact Messages Save & Load
+  if (cleanPath.includes('/contact') || cleanPath.includes('/messages')) {
+    if (method === 'POST') {
+      const id = `msg-${Date.now()}`;
+      const entry = {
+        id,
+        name: String(payload.name || 'Guest'),
+        email: String(payload.email || ''),
+        phone: String(payload.phone || ''),
+        subject: String(payload.subject || 'Cafe Inquiry'),
+        message: String(payload.message || ''),
+        isRead: false,
+        createdAt: new Date().toISOString(),
+      };
+      await set(ref(rtdb, `contactMessages/${id}`), entry).catch(() => {});
+      return { message: entry, contactMessage: entry, ok: true, success: true };
+    }
+    const snap = await get(ref(rtdb, 'contactMessages')).catch(() => null);
+    const messages =
+      snap && snap.exists() && snap.val() && typeof snap.val() === 'object'
+        ? Object.values(snap.val())
+        : [];
+    return {
+      messages,
+      contactMessages: messages,
+      items: messages,
+      ok: true,
+      success: true,
+    };
+  }
+
+  // 6b. Wi-Fi Settings Save & Load
   if (cleanPath.includes('/wifi')) {
     if (method === 'POST' || method === 'PUT' || method === 'PATCH') {
       const prevWifi = await resolveSavedWifiSettings();
@@ -475,6 +541,38 @@ export async function apiRequest(
       ok: true,
       success: true,
       wifi,
+    };
+  }
+
+  // 6c. Instagram Card Settings Save & Load
+  if (cleanPath.includes('/instagram')) {
+    if (method === 'POST' || method === 'PUT' || method === 'PATCH') {
+      const prevInsta = await resolveSavedInstagramSettings();
+      const nextVersion = payload.regenerateQr
+        ? (Number(prevInsta.qrVersion) || 1) + 1
+        : Number(payload.qrVersion ?? prevInsta.qrVersion) || 1;
+      const instaPatch = {
+        ...prevInsta,
+        ...payload,
+        qrVersion: nextVersion,
+        updatedAt: new Date().toISOString(),
+      };
+      writeLocalJson(LOCAL_INSTA_CACHE_KEY, instaPatch);
+      await set(ref(rtdb, 'settings/instagramCard'), instaPatch).catch(() => {});
+      return {
+        ok: true,
+        success: true,
+        instagramCard: instaPatch,
+        settings: instaPatch,
+        message: 'Instagram Card settings saved!',
+      };
+    }
+    const instagramCard = await resolveSavedInstagramSettings();
+    return {
+      ok: true,
+      success: true,
+      instagramCard,
+      settings: instagramCard,
     };
   }
 
@@ -575,6 +673,7 @@ export async function apiRequest(
   }));
   const { fullSettings } = await resolveSavedWhatsappSettings();
   const wifi = await resolveSavedWifiSettings();
+  const instagramCard = await resolveSavedInstagramSettings();
 
   if (cleanPath.includes('/categories')) {
     return {
@@ -612,10 +711,11 @@ export async function apiRequest(
     customers: [],
     feedback: [],
     contactMessages: [],
+    messages: [],
     notificationLogs: [],
     loyaltyTransactions: [],
     settings: fullSettings,
     wifi,
-    instagramCard: { ...DEFAULT_INSTAGRAM_CARD_SETTINGS },
+    instagramCard,
   };
 }

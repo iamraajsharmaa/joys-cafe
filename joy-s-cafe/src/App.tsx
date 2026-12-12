@@ -51,6 +51,9 @@ import { AdminLoginPage } from './pages/AdminLoginPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 
 const CART_STORAGE_KEY = 'joys_cafe_cart_v1';
+const LAST_ORDER_ID_KEY = 'joys_cafe_last_order_id_v1';
+const LAST_ORDER_PHONE_KEY = 'joys_cafe_last_order_phone_v1';
+const ACTIVE_PAGE_KEY = 'joys_cafe_active_page_v1';
 
 function readInitialCart(): CartEntry[] {
   try {
@@ -63,8 +66,52 @@ function readInitialCart(): CartEntry[] {
   }
 }
 
+function readSavedOrderId(): string {
+  try {
+    return String(localStorage.getItem(LAST_ORDER_ID_KEY) || '').trim().toUpperCase();
+  } catch {
+    return '';
+  }
+}
+
+function readSavedOrderPhone(): string {
+  try {
+    return String(localStorage.getItem(LAST_ORDER_PHONE_KEY) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+function readInitialPage(): PageRoute {
+  try {
+    const savedOrder = readSavedOrderId();
+    const savedPage = String(localStorage.getItem(ACTIVE_PAGE_KEY) || '').trim() as PageRoute;
+    const validStorefrontPages: PageRoute[] = [
+      'home',
+      'menu',
+      'about',
+      'gallery',
+      'contact',
+      'wifi',
+      'feedback',
+      'orders',
+      'rewards',
+      'cart',
+    ];
+    if (savedOrder && (savedPage === 'orders' || !savedPage)) {
+      return 'orders';
+    }
+    if (validStorefrontPages.includes(savedPage)) {
+      return savedPage;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return 'home';
+}
+
 export default function App() {
-  const [currentPage, setCurrentPage] = useState<PageRoute>('home');
+  const [currentPage, setCurrentPage] = useState<PageRoute>(readInitialPage);
   const [menuCategorySlug, setMenuCategorySlug] = useState<string | undefined>(undefined);
   const [feedbackOrderPrefill, setFeedbackOrderPrefill] = useState<string | undefined>(undefined);
 
@@ -75,21 +122,19 @@ export default function App() {
   const [cart, setCart] = useState<CartEntry[]>(readInitialCart);
   const [scannedTable, setScannedTable] = useState<string>(readTableFromUrlOrSession);
 
-  // Admin session synced with Firebase Auth onAuthStateChanged (held strictly in React memory)
   const [adminSession, setAdminSession] = useState<AdminSession | null>(null);
   const [adminAuthChecking, setAdminAuthChecking] = useState(true);
   const [adminAuthNotice, setAdminAuthNotice] = useState('');
 
-  // Order tracking, post-order Thank You modal, and Instagram Thank You Card studio
   const [thankYouOrder, setThankYouOrder] = useState<OrderRecord | null>(null);
   const [thankYouWhatsappUrl, setThankYouWhatsappUrl] = useState<string>('');
   const [cardModalOrder, setCardModalOrder] = useState<OrderRecord | null>(null);
   const [activeTrackOrder, setActiveTrackOrder] = useState<OrderRecord | null>(null);
-  const [savedOrderId, setSavedOrderId] = useState<string>('');
+  const [savedOrderId, setSavedOrderId] = useState<string>(readSavedOrderId);
+  const [savedOrderPhone, setSavedOrderPhone] = useState<string>(readSavedOrderPhone);
   const [activeTrackToken, setActiveTrackToken] = useState('');
   const [pendingEntertainment, setPendingEntertainment] = useState<EntertainmentActivity>(null);
 
-  // Maps quota banner state & brief cart toast
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
   const [cartToast, setCartToast] = useState<string | null>(null);
 
@@ -123,7 +168,36 @@ export default function App() {
     void loadStorefront();
   }, [loadStorefront]);
 
-  // Keep tracking stage durations, cafe GPS coordinates, and /settings/gpsEnabled synced live from Firebase RTDB
+  // Persist current storefront page so returning from WhatsApp stays on / returns to Orders / Tracking
+  useEffect(() => {
+    try {
+      if (currentPage === 'orders' || currentPage === 'home' || currentPage === 'menu' || currentPage === 'cart') {
+        localStorage.setItem(ACTIVE_PAGE_KEY, currentPage);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [currentPage]);
+
+  // When returning to tab / app from WhatsApp, if an order is active, show Orders tracking page automatically
+  useEffect(() => {
+    const onResume = () => {
+      if (document.visibilityState === 'visible') {
+        const latestOrderId = readSavedOrderId();
+        if (latestOrderId) {
+          setSavedOrderId(latestOrderId);
+          setCurrentPage((prev) => (prev === 'home' ? 'orders' : prev));
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('focus', onResume);
+    return () => {
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('focus', onResume);
+    };
+  }, []);
+
   useEffect(() => {
     const unsubStages = subscribeToRtdbTrackingStages((stages) => {
       setSettings((prev) => ({ ...prev, trackingStages: stages }));
@@ -149,7 +223,6 @@ export default function App() {
     };
   }, []);
 
-  // Subscribe to Firebase Auth state so only authenticated Firebase users can access Admin Dashboard
   useEffect(() => {
     let active = true;
     const unsubscribe = subscribeToAdminAuthState((user) => {
@@ -186,8 +259,6 @@ export default function App() {
     };
   }, []);
 
-  // Automatically route authenticated admin from admin-login to admin-dashboard,
-  // and guard admin-dashboard if auth is cleared
   useEffect(() => {
     if (adminAuthChecking) return;
     if (currentPage === 'admin-login' && adminSession) {
@@ -197,7 +268,6 @@ export default function App() {
     }
   }, [adminAuthChecking, adminSession, currentPage]);
 
-  // Live storefront refresh when Admin updates menu or cafe settings
   useEffect(() => {
     let closed = false;
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -247,6 +317,11 @@ export default function App() {
       setMenuCategorySlug(extra);
     } else if (page === 'feedback' && extra) {
       setFeedbackOrderPrefill(extra);
+    } else if (page === 'orders') {
+      const latestId = readSavedOrderId();
+      if (latestId && !savedOrderId) {
+        setSavedOrderId(latestId);
+      }
     }
     setCurrentPage(page);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -304,8 +379,19 @@ export default function App() {
     accessToken: string,
     whatsappOrderUrl?: string,
   ) => {
+    const upperOrderId = String(order.orderNumber || '').trim().toUpperCase();
+    const phone = String(order.customerPhone || '').trim();
+    try {
+      if (upperOrderId) localStorage.setItem(LAST_ORDER_ID_KEY, upperOrderId);
+      if (phone) localStorage.setItem(LAST_ORDER_PHONE_KEY, phone);
+      localStorage.setItem(ACTIVE_PAGE_KEY, 'orders');
+    } catch {
+      // Ignore storage errors
+    }
+
     setActiveTrackOrder(order);
-    setSavedOrderId(order.orderNumber);
+    setSavedOrderId(upperOrderId);
+    setSavedOrderPhone(phone);
     setActiveTrackToken(accessToken);
     setPendingEntertainment(null);
     setThankYouWhatsappUrl(whatsappOrderUrl || '');
@@ -330,7 +416,6 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  // Render full-bleed Admin Dashboard ONLY when authenticated with Firebase Auth
   if (currentPage === 'admin-dashboard' && adminSession) {
     return (
       <ErrorBoundary>
@@ -348,7 +433,6 @@ export default function App() {
 
   const storefrontContent = (
     <div className="min-h-screen flex flex-col bg-[#FFF5E9] text-[#292323]">
-      {/* Google Maps Platform Case A Quota Exceeded Banner */}
       {gmpQuotaExceeded && (
         <div
           id="gmp-quota-banner"
@@ -457,6 +541,8 @@ export default function App() {
         {currentPage === 'orders' && (
           <OrdersPage
             activeTrackOrder={activeTrackOrder}
+            initialOrderId={savedOrderId}
+            initialOrderPhone={savedOrderPhone}
             activeTrackToken={activeTrackToken}
             trackingStages={settings.trackingStages}
             initialEntertainment={pendingEntertainment}
@@ -502,14 +588,12 @@ export default function App() {
 
       <Footer settings={settings} onNavigate={(p) => navigate(p)} />
 
-      {/* Brief Add-to-Cart Feedback Toast */}
       {cartToast && (
         <div className="fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-40 rounded-lg bg-[#4B101C] text-white px-4 py-2.5 text-xs sm:text-sm font-medium shadow-xl border border-[#C7A36A]/40">
           {cartToast}
         </div>
       )}
 
-      {/* Floating WhatsApp Chat Button */}
       {waFloatingUrl ? (
         <a
           href={waFloatingUrl}
@@ -531,7 +615,6 @@ export default function App() {
         </button>
       )}
 
-      {/* Post-Order Thank You Modal */}
       {thankYouOrder && (
         <ThankYouModal
           order={thankYouOrder}
@@ -562,7 +645,6 @@ export default function App() {
         />
       )}
 
-      {/* Personalized Instagram Thank You Card Studio */}
       {cardModalOrder && (
         <InstagramCardGenerator
           order={cardModalOrder}

@@ -1,7 +1,7 @@
 import { getAnalytics, isSupported as isAnalyticsSupported, type Analytics } from 'firebase/analytics';
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import { get, getDatabase, onValue, ref, remove, set } from 'firebase/database';
+import { get, getDatabase, onValue, ref, remove, set, update } from 'firebase/database';
 import { formatTableLabel, normalizeTrackingStages } from './orderTracking';
 
 const env = (import.meta.env || {}) as Record<string, string | undefined>;
@@ -31,9 +31,7 @@ if (typeof window !== 'undefined') {
         firebaseAnalytics = getAnalytics(firebaseApp);
       }
     })
-    .catch(() => {
-      // Ignore analytics initialization errors in restricted/offline browsers
-    });
+    .catch(() => {});
 }
 
 const VALID_STATUSES = [
@@ -291,7 +289,7 @@ export async function saveCafeConfigToRtdb(config: any): Promise<void> {
       updatedAt: config.updatedAt,
     },
   };
-  await set(ref(rtdb, 'settings'), stripUndefined(payload));
+  await update(ref(rtdb, 'settings'), stripUndefined(payload));
 }
 
 export async function saveGpsEnabledToRtdb(enabled: boolean): Promise<void> {
@@ -308,6 +306,30 @@ export async function getGpsEnabledFromRtdb(fallback = false): Promise<boolean> 
   } catch {
     return fallback;
   }
+}
+
+export async function getOwnerWhatsappFromRtdb(fallback = ''): Promise<string> {
+  try {
+    const snap = await get(ref(rtdb, 'settings'));
+    if (snap.exists() && snap.val() && typeof snap.val() === 'object') {
+      const s = snap.val() as Record<string, unknown>;
+      const e164 = String(s.waOwnerE164 || '').replace(/\D/g, '');
+      if (e164.length >= 10) return e164;
+
+      const cc = String(s.waOwnerCountryCode || '+91').replace(/\D/g, '') || '91';
+      let num = String(
+        s.waOwnerNumber || s.whatsappNumber || fallback || '',
+      ).replace(/\D/g, '');
+      if (num.startsWith(cc) && num.length > 10) {
+        num = num.slice(cc.length);
+      }
+      num = num.replace(/^0+/, '');
+      if (num) return `${cc}${num}`;
+    }
+  } catch {
+    // Ignore and fall back
+  }
+  return fallback;
 }
 
 export function subscribeToRtdbGpsEnabled(onGpsEnabled: any): () => void {

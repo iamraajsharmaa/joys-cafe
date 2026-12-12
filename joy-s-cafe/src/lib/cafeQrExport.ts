@@ -1,12 +1,18 @@
 import QRCode from 'qrcode';
 
+export const DEFAULT_BRAND_NAME = 'RAJ FOOD';
+export const DEFAULT_SITE_URL = 'https://raj-food.pages.dev';
+
 export function getUniversalCafeUrl(customUrl?: string): string {
   const trimmed = customUrl?.trim();
   if (trimmed) return trimmed;
   if (typeof window !== 'undefined' && window.location?.origin) {
-    return window.location.origin;
+    const origin = window.location.origin;
+    if (!origin.includes('localhost') && !origin.includes('127.0.0.1')) {
+      return origin;
+    }
   }
-  return '';
+  return DEFAULT_SITE_URL;
 }
 
 export async function generateUniversalCafeQrDataUrl(customUrl?: string): Promise<string> {
@@ -47,7 +53,7 @@ function drawRoundedRect(
 }
 
 export async function downloadUniversalCafeQrPng(
-  cafeName = "JOY'S CAFE",
+  cafeName = DEFAULT_BRAND_NAME,
   customUrl?: string
 ): Promise<string> {
   const targetUrl = getUniversalCafeUrl(customUrl);
@@ -65,11 +71,9 @@ export async function downloadUniversalCafeQrPng(
     throw new Error('Could not initialize canvas for QR export.');
   }
 
-  // Warm cafe cream background
   ctx.fillStyle = '#FAF5ED';
   ctx.fillRect(0, 0, width, height);
 
-  // Outer decorative frame
   ctx.strokeStyle = '#5C1D24';
   ctx.lineWidth = 6;
   drawRoundedRect(ctx, 36, 36, width - 72, height - 72, 28);
@@ -80,30 +84,25 @@ export async function downloadUniversalCafeQrPng(
   drawRoundedRect(ctx, 52, 52, width - 104, height - 104, 22);
   ctx.stroke();
 
-  // Top burgundy banner
   ctx.save();
   drawRoundedRect(ctx, 72, 72, width - 144, 236, 20);
   ctx.fillStyle = '#5C1D24';
   ctx.fill();
   ctx.restore();
 
-  // Gold accent bar inside banner
   ctx.fillStyle = '#D4AF37';
   ctx.fillRect(width / 2 - 90, 118, 180, 4);
 
-  // Cafe Name
   ctx.fillStyle = '#FFFFFF';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = '700 66px Georgia, "Times New Roman", serif';
-  ctx.fillText(cafeName.toUpperCase(), width / 2, 184);
+  ctx.fillText((cafeName || DEFAULT_BRAND_NAME).toUpperCase(), width / 2, 184);
 
-  // Banner subtitle
   ctx.fillStyle = '#F3DFC1';
   ctx.font = '600 24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.fillText('SCAN TO ORDER FROM ANY TABLE', width / 2, 250);
 
-  // White QR card surface
   const cardSize = 840;
   const cardX = (width - cardSize) / 2;
   const cardY = 352;
@@ -116,7 +115,6 @@ export async function downloadUniversalCafeQrPng(
   ctx.stroke();
   ctx.restore();
 
-  // Render crisp high-res QR code onto offscreen canvas
   const qrSize = 760;
   const qrCanvas = document.createElement('canvas');
   await QRCode.toCanvas(qrCanvas, targetUrl, {
@@ -133,7 +131,6 @@ export async function downloadUniversalCafeQrPng(
   ctx.drawImage(qrCanvas, (width - qrSize) / 2, cardY + (cardSize - qrSize) / 2, qrSize, qrSize);
   ctx.imageSmoothingEnabled = true;
 
-  // Instructions below QR
   ctx.fillStyle = '#2A1815';
   ctx.font = '700 38px Georgia, "Times New Roman", serif';
   ctx.fillText('1. Scan QR   •   2. Pick Your Table (1–15)   •   3. Order', width / 2, 1266);
@@ -142,7 +139,6 @@ export async function downloadUniversalCafeQrPng(
   ctx.font = '500 26px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.fillText('Freshly prepared at your table • No app download required', width / 2, 1326);
 
-  // Display clean URL badge at bottom
   const displayUrl = String(targetUrl ?? '').replace(/^https?:\/\//i, '');
   ctx.fillStyle = '#EFE4D4';
   drawRoundedRect(ctx, 180, 1368, width - 360, 62, 14);
@@ -155,7 +151,7 @@ export async function downloadUniversalCafeQrPng(
   const dataUrl = canvas.toDataURL('image/png');
   const link = document.createElement('a');
   link.href = dataUrl;
-  link.download = 'joys-cafe-universal-qr.png';
+  link.download = 'raj-food-universal-qr.png';
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

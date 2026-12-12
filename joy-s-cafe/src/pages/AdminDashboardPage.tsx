@@ -10,7 +10,6 @@ import {
   ClipboardList,
   Download,
   FileSpreadsheet,
-  FolderTree,
   Instagram,
   KeyRound,
   LayoutDashboard,
@@ -25,7 +24,6 @@ import {
   Settings,
   Trash2,
   Users,
-  UtensilsCrossed,
   Volume2,
   Wifi,
   X,
@@ -62,7 +60,6 @@ import type {
   TrackingStageConfig,
 } from '../types';
 import { AdminOrdersSection } from '../components/admin/AdminOrdersSection';
-import { AdminMenuSection } from '../components/admin/AdminMenuSection';
 import { AdminAnalyticsSection } from '../components/admin/AdminAnalyticsSection';
 import { AdminSettingsSection } from '../components/admin/AdminSettingsSection';
 import { AdminGallerySection } from '../components/admin/AdminGallerySection';
@@ -72,8 +69,6 @@ type AdminTab =
   | 'dashboard'
   | 'new-orders'
   | 'orders'
-  | 'menu'
-  | 'categories'
   | 'gallery'
   | 'customers'
   | 'reports'
@@ -139,8 +134,6 @@ const SIDEBAR_ITEMS: Array<{ id: AdminTab; label: string; icon: typeof LayoutDas
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'new-orders', label: 'New Orders', icon: BellRing },
   { id: 'orders', label: 'All Orders', icon: ClipboardList },
-  { id: 'menu', label: 'Food Menu', icon: UtensilsCrossed },
-  { id: 'categories', label: 'Categories', icon: FolderTree },
   { id: 'gallery', label: 'Gallery', icon: Camera },
   { id: 'customers', label: 'Customers', icon: Users },
   { id: 'reports', label: 'Sales Reports', icon: FileSpreadsheet },
@@ -323,9 +316,7 @@ export function AdminDashboardPage({
     setClearingOrders(true);
     setClearOrdersBanner(null);
     try {
-      // Delete /orders directly from Firebase Realtime Database
       await clearOrdersInRtdb();
-      // Also clear any local server mirror so no stale records remain
       await apiRequest('/api/admin/orders', {
         method: 'DELETE',
         token: session.token,
@@ -363,7 +354,6 @@ export function AdminDashboardPage({
     if (activeTab === 'messages') void loadMessages();
   }, [activeTab, loadCustomers, loadFeedback, loadMessages]);
 
-  // Automatic background refresh every 15s + on tab focus so orders stay fresh even if WS drops
   useEffect(() => {
     const syncVisible = () => {
       if (document.visibilityState === 'visible') {
@@ -385,13 +375,8 @@ export function AdminDashboardPage({
     };
   }, [activeTab, loadCoreData, loadCustomers, loadFeedback, loadMessages]);
 
-  // Real-time Firebase Realtime Database `/orders` listener (sole, strict source of truth)
   useEffect(() => {
     purgeLegacyOrderStorage();
-    console.log(
-      '[Admin Dashboard] Syncing live with Firebase databaseURL:',
-      rtdb.app.options.databaseURL,
-    );
     const unsubscribe = subscribeToRtdbOrders(
       (liveList) => {
         setRtdbSyncError('');
@@ -439,7 +424,6 @@ export function AdminDashboardPage({
     };
   }, [soundAlertsEnabled]);
 
-  // Live RTDB tracking stage config + /loyalty accounts listener + periodic clock tick
   useEffect(() => {
     const unsubStages = subscribeToRtdbTrackingStages((nextStages) => {
       setTrackingStages(nextStages);
@@ -489,7 +473,6 @@ export function AdminDashboardPage({
         reason: adjustReason,
       });
 
-      // Keep local server mirror in sync as well
       await apiRequest('/api/admin/loyalty/adjust', {
         method: 'POST',
         token: session.token,
@@ -535,16 +518,13 @@ export function AdminDashboardPage({
       });
       await loadFeedback();
     } catch {
-      // Reload latest feedback state if update fails
       await loadFeedback();
     }
   };
 
-  // Strictly Firebase Realtime Database (/orders) — zero mock, localStorage, or local server fallback
   const firebaseOrders = rtdbOrders;
   const recentOrders = useMemo(() => firebaseOrders.slice(0, 10), [firebaseOrders]);
 
-  // Merge live Firebase /loyalty/{phone} balances with live Firebase /orders
   const customers = useMemo<AdminCustomerRow[]>(() => {
     const serverByPhone = new Map<string, AdminCustomerRow>();
     for (const sc of serverCustomers) {
@@ -560,7 +540,6 @@ export function AdminDashboardPage({
     const grouped = new Map<string, AdminCustomerRow>();
     let seq = 1;
 
-    // 1. Seed from all live Firebase /loyalty/{phone} records first
     for (const acc of rtdbLoyaltyAccounts) {
       const serverMatch = serverByPhone.get(acc.phone);
       grouped.set(acc.phone, {
@@ -578,7 +557,6 @@ export function AdminDashboardPage({
       });
     }
 
-    // 2. Attach live Firebase /orders
     for (const o of firebaseOrders) {
       const phoneDigits = normalizeLoyaltyPhone(o.customerPhone);
       const key = phoneDigits || `guest:${o.customerName.toLowerCase()}`;
@@ -1110,19 +1088,6 @@ export function AdminDashboardPage({
             />
           )}
 
-          {(activeTab === 'menu' || activeTab === 'categories') && (
-            <AdminMenuSection
-              token={session.token}
-              mode={activeTab === 'categories' ? 'categories' : 'items'}
-              categories={menuCategories}
-              items={menuItems}
-              onRefresh={() => {
-                void loadCoreData();
-                onStorefrontRefresh();
-              }}
-            />
-          )}
-
           {activeTab === 'gallery' && (
             <AdminGallerySection
               token={session.token}
@@ -1421,7 +1386,6 @@ export function AdminDashboardPage({
 
           {activeTab === 'loyalty' && (
             <div className="space-y-8">
-              {/* Live Customer Loyalty Balances from Firebase /loyalty/{phone} */}
               <div className="bg-white rounded-xl border border-[#711B2B]/12 p-5 sm:p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -1613,7 +1577,7 @@ export function AdminDashboardPage({
         </main>
       </div>
 
-      {/* Adjust / Add Loyalty Points Modal (writes directly to Firebase /loyalty/{phone}) */}
+      {/* Adjust / Add Loyalty Points Modal */}
       {(adjustCustomer || showManualPhoneModal) && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <form

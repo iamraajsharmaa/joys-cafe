@@ -103,10 +103,18 @@ async function resolveSavedWifiSettings(): Promise<any> {
   } catch {
     // Fallback to cached/defaults
   }
-  return {
+  const merged = {
     ...DEFAULT_WIFI_SETTINGS,
     ...cached,
     ...rtdbWifi,
+  };
+  return {
+    ...merged,
+    ssid: String(merged.ssid || DEFAULT_WIFI_SETTINGS.ssid || "JOY'S CAFE Guest Wi-Fi"),
+    password: String(merged.password ?? DEFAULT_WIFI_SETTINGS.password ?? ''),
+    securityType: String(merged.securityType || DEFAULT_WIFI_SETTINGS.securityType || 'WPA'),
+    isEnabled: typeof merged.isEnabled === 'boolean' ? merged.isEnabled : true,
+    qrVersion: Number(merged.qrVersion) || 1,
   };
 }
 
@@ -160,6 +168,12 @@ async function resolveSavedWhatsappSettings(): Promise<{
     waOwnerNumber: localDigits,
     waOwnerDisplay: formattedDisplay,
     waOwnerE164: ownerWhatsapp,
+    loyaltyRewards: Array.isArray(saved.loyaltyRewards) ? saved.loyaltyRewards : [],
+    contactNumber: String(saved.contactNumber || DEFAULT_PUBLIC_SETTINGS.contactNumber || ''),
+    address: String(saved.address || DEFAULT_PUBLIC_SETTINGS.address || ''),
+    openingHours: String(saved.openingHours || DEFAULT_PUBLIC_SETTINGS.openingHours || ''),
+    snacksTiming: String(saved.snacksTiming || DEFAULT_PUBLIC_SETTINGS.snacksTiming || ''),
+    pauseMessage: String(saved.pauseMessage || DEFAULT_PUBLIC_SETTINGS.pauseMessage || ''),
   };
 
   return {
@@ -437,10 +451,14 @@ export async function apiRequest(
   // 6b. Wi-Fi Settings Save & Load (/api/admin/wifi or /api/wifi)
   if (cleanPath.includes('/wifi')) {
     if (method === 'POST' || method === 'PUT' || method === 'PATCH') {
+      const prevWifi = await resolveSavedWifiSettings();
+      const nextVersion = payload.regenerateQr
+        ? (Number(prevWifi.qrVersion) || 1) + 1
+        : Number(payload.qrVersion ?? prevWifi.qrVersion) || 1;
       const wifiPatch = {
-        ...DEFAULT_WIFI_SETTINGS,
-        ...readLocalJson(LOCAL_WIFI_CACHE_KEY),
+        ...prevWifi,
         ...payload,
+        qrVersion: nextVersion,
         updatedAt: new Date().toISOString(),
       };
       writeLocalJson(LOCAL_WIFI_CACHE_KEY, wifiPatch);

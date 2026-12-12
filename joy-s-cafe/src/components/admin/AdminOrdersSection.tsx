@@ -6,13 +6,11 @@ import {
   Clock,
   Download,
   MessageCircle,
-  Plus,
   Printer,
   Search,
   Timer,
   Trash2,
   X,
-  XCircle,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
 import { updateOrderInRtdb } from '../../lib/firebaseRtdb';
@@ -84,13 +82,11 @@ export function AdminOrdersSection({
   const [dateFilter, setDateFilter] = useState('');
   const [busyId, setBusyId] = useState<number | null>(null);
   const [selectedOrder, setSelectedOrder] = useState<OrderRecord | null>(null);
-  const [cancelTarget, setCancelTarget] = useState<OrderRecord | null>(null);
   const [toast, setToast] = useState<{
     type: 'ok' | 'err';
     text: string;
   } | null>(null);
 
-  // Live 1-second clock for automatic stage badges & countdown timers
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -129,105 +125,6 @@ export function AdminOrdersSection({
     }
     return true;
   });
-
-  // Override 1: +5 Mins Delay (writes directly to Firebase RTDB /orders)
-  const handleAddDelay = async (targetOrder: OrderRecord) => {
-    setBusyId(targetOrder.id);
-    setToast(null);
-    try {
-      const nowIso = new Date().toISOString();
-      const baseMs = new Date(targetOrder.createdAt).getTime();
-      const safeBaseMs = Number.isFinite(baseMs) ? baseMs : Date.now();
-      const updatedOrder: OrderRecord = {
-        ...targetOrder,
-        createdAt: new Date(safeBaseMs + 5 * 60_000).toISOString(),
-        delayMinutes: (targetOrder.delayMinutes || 0) + 5,
-        updatedAt: nowIso,
-        statusHistory: [
-          ...(Array.isArray(targetOrder.statusHistory) ? targetOrder.statusHistory : []),
-          {
-            status: '+5 Mins Delay',
-            changedBy: 'Admin',
-            note: 'Added 5 minutes to preparation timer',
-            timestamp: nowIso,
-          },
-        ],
-      };
-
-      await updateOrderInRtdb(updatedOrder);
-      void apiRequest(`/api/admin/orders/${targetOrder.id}/delay`, {
-        method: 'POST',
-        token,
-        body: {
-          minutes: 5,
-          orderNumber: targetOrder.orderNumber,
-        },
-      }).catch(() => {});
-
-      setToast({
-        type: 'ok',
-        text: `Added +5 mins delay to Order ${updatedOrder.orderNumber}. Customer countdown updated automatically.`,
-      });
-      if (selectedOrder?.orderNumber === targetOrder.orderNumber) setSelectedOrder(updatedOrder);
-      onRefresh();
-    } catch (err) {
-      setToast({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'Unable to add delay in Firebase.',
-      });
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  // Override 2: Cancel Order (writes directly to Firebase RTDB /orders)
-  const handleCancelOrder = async (targetOrder: OrderRecord) => {
-    setBusyId(targetOrder.id);
-    setToast(null);
-    setCancelTarget(null);
-    try {
-      const nowIso = new Date().toISOString();
-      const updatedOrder: OrderRecord = {
-        ...targetOrder,
-        orderStatus: 'Cancelled',
-        updatedAt: nowIso,
-        statusHistory: [
-          ...(Array.isArray(targetOrder.statusHistory) ? targetOrder.statusHistory : []),
-          {
-            status: 'Cancelled',
-            changedBy: 'Admin',
-            note: 'Cancelled by Admin',
-            timestamp: nowIso,
-          },
-        ],
-      };
-
-      await updateOrderInRtdb(updatedOrder);
-      void apiRequest(`/api/admin/orders/${targetOrder.id}/status`, {
-        method: 'PATCH',
-        token,
-        body: {
-          orderStatus: 'Cancelled',
-          orderNumber: targetOrder.orderNumber,
-          note: 'Cancelled by Admin',
-        },
-      }).catch(() => {});
-
-      setToast({
-        type: 'ok',
-        text: `Order ${updatedOrder.orderNumber} has been cancelled in Firebase.`,
-      });
-      if (selectedOrder?.orderNumber === targetOrder.orderNumber) setSelectedOrder(updatedOrder);
-      onRefresh();
-    } catch (err) {
-      setToast({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'Unable to cancel order in Firebase.',
-      });
-    } finally {
-      setBusyId(null);
-    }
-  };
 
   const handleConfirmPayment = async (targetOrder: OrderRecord) => {
     setBusyId(targetOrder.id);
@@ -436,8 +333,7 @@ export function AdminOrdersSection({
           </h2>
           <p className="text-xs text-[#292323]/65">
             Orders progress automatically from Order Received &rarr; Preparing &rarr; Plating &rarr;
-            Served. Use only <strong>+5 Mins Delay</strong> or <strong>Cancel Order</strong>{' '}
-            when an override is needed.
+            Served.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -467,7 +363,6 @@ export function AdminOrdersSection({
         </div>
       </div>
 
-      {/* Toast Notice */}
       {toast && (
         <div
           className={`rounded-lg px-4 py-3 text-sm border ${
@@ -480,10 +375,8 @@ export function AdminOrdersSection({
         </div>
       )}
 
-      {/* LIVE ORDERS VIEW */}
       {viewMode === 'new' ? (
         <div className="space-y-8">
-          {/* Active Preparing Orders */}
           <section className="space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-lg font-bold text-[#711B2B] flex items-center gap-2">
@@ -507,152 +400,19 @@ export function AdminOrdersSection({
               </div>
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {activeLiveOrders.map(({ order: o, tracking }) => {
-                  const isBusy = busyId === o.id;
-                  return (
-                    <div
-                      key={o.id}
-                      className="bg-white rounded-xl border-2 border-[#711B2B]/20 shadow-xs p-5 space-y-4 flex flex-col justify-between"
-                    >
-                      <div className="space-y-3">
-                        <div className="flex items-start justify-between gap-3 border-b border-[#292323]/10 pb-3">
-                          <div>
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <button
-                                type="button"
-                                onClick={() => setSelectedOrder(o)}
-                                className="font-mono-num text-lg font-bold text-[#711B2B] hover:underline cursor-pointer"
-                              >
-                                {o.orderNumber}
-                              </button>
-                              <span
-                                className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${getStageBadgeClass(
-                                  tracking.stageLabel,
-                                )}`}
-                              >
-                                {tracking.stageLabel}
-                              </span>
-                            </div>
-                            <p className="text-xs text-[#711B2B] font-semibold mt-1 flex items-center gap-1.5">
-                              <Timer className="w-3.5 h-3.5" />
-                              {tracking.estimatedReadyLabel} ({tracking.remainingFormatted})
-                            </p>
-                          </div>
-                          <div className="text-right">
-                            <p className="font-mono-num text-xl font-bold text-[#292323]">
-                              ₹{o.totalAmount}
-                            </p>
-                            <p className="text-xs font-semibold text-[#292323]/70">
-                              {formatOrderType(o)}
-                            </p>
-                          </div>
-                        </div>
-
-                        {/* Mini Progress Bar */}
-                        <div className="h-1.5 w-full rounded-full bg-[#711B2B]/12 overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-[#711B2B] transition-all duration-700"
-                            style={{ width: `${tracking.progressPercent}%` }}
-                          />
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2 text-xs">
-                          <div>
-                            <span className="text-[#292323]/60 block">Customer</span>
-                            <span className="font-semibold text-[#292323]">{o.customerName}</span>
-                            <span className="font-mono-num text-[#292323]/75 block">
-                              {o.customerPhone}
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-[#292323]/60 block">Payment</span>
-                            <span className="font-semibold text-[#292323]">
-                              {o.paymentMethod} ({o.paymentStatus})
-                            </span>
-                            {o.delayMinutes && o.delayMinutes > 0 ? (
-                              <span className="text-[11px] font-semibold text-amber-800 block">
-                                +{o.delayMinutes}m delay added
-                              </span>
-                            ) : null}
-                          </div>
-                        </div>
-
-                        <div className="rounded-lg bg-[#FFF5E9]/60 border border-[#711B2B]/10 p-3 space-y-1">
-                          <p className="text-[11px] font-bold uppercase tracking-wider text-[#711B2B]">
-                            Ordered Items
-                          </p>
-                          {o.items.map((it) => (
-                            <div
-                              key={it.id}
-                              className="flex items-center justify-between text-xs text-[#292323]"
-                            >
-                              <span>
-                                {it.foodName}
-                                {it.optionLabel ? ` (${it.optionLabel})` : ''} &times;{' '}
-                                <strong className="font-mono-num">{it.quantity}</strong>
-                              </span>
-                              <span className="font-mono-num font-semibold">₹{it.lineTotal}</span>
-                            </div>
-                          ))}
-                        </div>
-
-                        {o.specialInstructions && (
-                          <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-950">
-                            <strong>Special Instructions:</strong> {o.specialInstructions}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* ONLY TWO OVERRIDE BUTTONS PER ORDER */}
-                      <div className="grid grid-cols-2 gap-3 pt-2 border-t border-[#292323]/10">
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => void handleAddDelay(o)}
-                          className="inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-lg bg-amber-600 text-white text-sm font-bold hover:bg-amber-700 disabled:opacity-60 transition-colors cursor-pointer"
-                        >
-                          <Plus className="w-4 h-4" />
-                          +5 Mins Delay
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => setCancelTarget(o)}
-                          className="inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-lg bg-red-700 text-white text-sm font-bold hover:bg-red-800 disabled:opacity-60 transition-colors cursor-pointer"
-                        >
-                          <XCircle className="w-4 h-4" />
-                          Cancel Order
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          {/* Served Orders */}
-          {recentlyReadyOrders.length > 0 && (
-            <section className="space-y-4">
-              <h3 className="font-display text-lg font-bold text-[#292323] flex items-center gap-2">
-                <CheckCircle2 className="w-5 h-5 text-emerald-700" />
-                Served ({recentlyReadyOrders.length})
-              </h3>
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {recentlyReadyOrders.slice(0, 10).map(({ order: o, tracking }) => {
-                  const isBusy = busyId === o.id;
-                  return (
-                    <div
-                      key={o.id}
-                      className="bg-white rounded-xl border border-emerald-200 p-5 space-y-3"
-                    >
-                      <div className="flex items-start justify-between gap-2">
+                {activeLiveOrders.map(({ order: o, tracking }) => (
+                  <div
+                    key={o.id}
+                    className="bg-white rounded-xl border-2 border-[#711B2B]/20 shadow-xs p-5 space-y-4 flex flex-col justify-between"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-start justify-between gap-3 border-b border-[#292323]/10 pb-3">
                         <div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <button
                               type="button"
                               onClick={() => setSelectedOrder(o)}
-                              className="font-mono-num font-bold text-base text-[#711B2B] hover:underline cursor-pointer"
+                              className="font-mono-num text-lg font-bold text-[#711B2B] hover:underline cursor-pointer"
                             >
                               {o.orderNumber}
                             </button>
@@ -664,64 +424,139 @@ export function AdminOrdersSection({
                               {tracking.stageLabel}
                             </span>
                           </div>
-                          <p className="text-xs text-[#292323]/75 mt-0.5">
-                            {o.customerName} · {o.customerPhone} · {formatOrderType(o)}
+                          <p className="text-xs text-[#711B2B] font-semibold mt-1 flex items-center gap-1.5">
+                            <Timer className="w-3.5 h-3.5" />
+                            {tracking.estimatedReadyLabel} ({tracking.remainingFormatted})
                           </p>
                         </div>
                         <div className="text-right">
-                          <p className="font-mono-num font-bold text-base text-[#292323]">
+                          <p className="font-mono-num text-xl font-bold text-[#292323]">
                             ₹{o.totalAmount}
                           </p>
-                          <p
-                            className={`text-xs font-semibold ${
-                              o.paymentStatus === 'Paid' ? 'text-emerald-700' : 'text-amber-700'
-                            }`}
-                          >
-                            {o.paymentMethod}: {o.paymentStatus}
+                          <p className="text-xs font-semibold text-[#292323]/70">
+                            {formatOrderType(o)}
                           </p>
                         </div>
                       </div>
 
-                      <div className="text-xs text-[#292323]/85 space-y-0.5 border-y border-[#292323]/8 py-2">
+                      <div className="h-1.5 w-full rounded-full bg-[#711B2B]/12 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-[#711B2B] transition-all duration-700"
+                          style={{ width: `${tracking.progressPercent}%` }}
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        <div>
+                          <span className="text-[#292323]/60 block">Customer</span>
+                          <span className="font-semibold text-[#292323]">{o.customerName}</span>
+                          <span className="font-mono-num text-[#292323]/75 block">
+                            {o.customerPhone}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[#292323]/60 block">Payment</span>
+                          <span className="font-semibold text-[#292323]">
+                            {o.paymentMethod} ({o.paymentStatus})
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="rounded-lg bg-[#FFF5E9]/60 border border-[#711B2B]/10 p-3 space-y-1">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#711B2B]">
+                          Ordered Items
+                        </p>
                         {o.items.map((it) => (
-                          <div key={it.id}>
-                            {it.foodName}
-                            {it.optionLabel ? ` (${it.optionLabel})` : ''} &times;{' '}
-                            <strong className="font-mono-num">{it.quantity}</strong>
+                          <div
+                            key={it.id}
+                            className="flex items-center justify-between text-xs text-[#292323]"
+                          >
+                            <span>
+                              {it.foodName}
+                              {it.optionLabel ? ` (${it.optionLabel})` : ''} &times;{' '}
+                              <strong className="font-mono-num">{it.quantity}</strong>
+                            </span>
+                            <span className="font-mono-num font-semibold">₹{it.lineTotal}</span>
                           </div>
                         ))}
                       </div>
 
-                      {/* ONLY TWO OVERRIDE BUTTONS PER ORDER */}
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => void handleAddDelay(o)}
-                          className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 disabled:opacity-60 cursor-pointer"
+                      {o.specialInstructions && (
+                        <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-950">
+                          <strong>Special Instructions:</strong> {o.specialInstructions}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {recentlyReadyOrders.length > 0 && (
+            <section className="space-y-4">
+              <h3 className="font-display text-lg font-bold text-[#292323] flex items-center gap-2">
+                <CheckCircle2 className="w-5 h-5 text-emerald-700" />
+                Served ({recentlyReadyOrders.length})
+              </h3>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {recentlyReadyOrders.slice(0, 10).map(({ order: o, tracking }) => (
+                  <div
+                    key={o.id}
+                    className="bg-white rounded-xl border border-emerald-200 p-5 space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedOrder(o)}
+                            className="font-mono-num font-bold text-base text-[#711B2B] hover:underline cursor-pointer"
+                          >
+                            {o.orderNumber}
+                          </button>
+                          <span
+                            className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${getStageBadgeClass(
+                              tracking.stageLabel,
+                            )}`}
+                          >
+                            {tracking.stageLabel}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#292323]/75 mt-0.5">
+                          {o.customerName} · {o.customerPhone} · {formatOrderType(o)}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="font-mono-num font-bold text-base text-[#292323]">
+                          ₹{o.totalAmount}
+                        </p>
+                        <p
+                          className={`text-xs font-semibold ${
+                            o.paymentStatus === 'Paid' ? 'text-emerald-700' : 'text-amber-700'
+                          }`}
                         >
-                          <Plus className="w-3.5 h-3.5" />
-                          +5 Mins Delay
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => setCancelTarget(o)}
-                          className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-red-700 text-white text-xs font-bold hover:bg-red-800 disabled:opacity-60 cursor-pointer"
-                        >
-                          <XCircle className="w-3.5 h-3.5" />
-                          Cancel Order
-                        </button>
+                          {o.paymentMethod}: {o.paymentStatus}
+                        </p>
                       </div>
                     </div>
-                  );
-                })}
+
+                    <div className="text-xs text-[#292323]/85 space-y-0.5 border-t border-[#292323]/8 pt-2">
+                      {o.items.map((it) => (
+                        <div key={it.id}>
+                          {it.foodName}
+                          {it.optionLabel ? ` (${it.optionLabel})` : ''} &times;{' '}
+                          <strong className="font-mono-num">{it.quantity}</strong>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
               </div>
             </section>
           )}
         </div>
       ) : (
-        /* ALL ORDERS & HISTORY TABLE VIEW */
         <>
           <div className="bg-white rounded-xl border border-[#711B2B]/12 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="relative">
@@ -772,7 +607,7 @@ export function AdminOrdersSection({
                 No orders match your current filters.
               </div>
             ) : (
-              <table className="w-full text-left text-xs sm:text-sm min-w-[1040px]">
+              <table className="w-full text-left text-xs sm:text-sm min-w-[960px]">
                 <thead className="border-b border-[#292323]/10 text-xs text-[#292323]/65 bg-[#FFF5E9]/45">
                   <tr>
                     <th className="py-3 px-3">Order ID</th>
@@ -782,103 +617,75 @@ export function AdminOrdersSection({
                     <th className="py-3 px-3">Table / Type</th>
                     <th className="py-3 px-3">Auto Stage &amp; Timer</th>
                     <th className="py-3 px-3">Payment</th>
-                    <th className="py-3 px-3 text-right">Overrides</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#292323]/8">
-                  {filtered.map(({ order: o, tracking }) => {
-                    const isBusy = busyId === o.id;
-                    return (
-                      <tr key={o.id} className="hover:bg-[#FFF5E9]/30 align-top">
-                        <td className="py-3 px-3 whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedOrder(o)}
-                            className="font-mono-num font-semibold text-[#711B2B] hover:underline cursor-pointer"
-                          >
-                            {o.orderNumber}
-                          </button>
-                          <p className="text-[11px] text-[#292323]/55 font-mono-num">
-                            {new Date(o.createdAt).toLocaleTimeString('en-IN', {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </p>
-                        </td>
-                        <td className="py-3 px-3">
-                          <p className="font-semibold text-[#292323]">{o.customerName}</p>
-                          <p className="text-xs text-[#292323]/65 font-mono-num">
-                            {o.customerPhone}
-                          </p>
-                        </td>
-                        <td className="py-3 px-3 max-w-[240px]">
-                          {o.items.map((it) => (
-                            <div key={it.id} className="text-xs leading-snug">
-                              {it.foodName}
-                              {it.optionLabel ? ` (${it.optionLabel})` : ''} &times;{' '}
-                              <span className="font-mono-num font-semibold">{it.quantity}</span>
-                            </div>
-                          ))}
-                        </td>
-                        <td className="py-3 px-3 font-mono-num font-bold whitespace-nowrap">
-                          ₹{o.totalAmount}
-                        </td>
-                        <td className="py-3 px-3 text-xs whitespace-nowrap font-medium">
-                          {formatOrderType(o)}
-                        </td>
-                        <td className="py-3 px-3 whitespace-nowrap space-y-1">
-                          <span
-                            className={`inline-block text-[11px] font-semibold px-2 py-0.5 rounded border ${getStageBadgeClass(
-                              tracking.stageLabel,
-                            )}`}
-                          >
-                            {tracking.stageLabel}
-                          </span>
-                          {!tracking.isTerminal && (
-                            <p className="text-[11px] font-mono-num text-[#292323]/65">
-                              {tracking.isReady
-                                ? 'Ready / Served'
-                                : `${tracking.estimatedReadyLabel} (${tracking.remainingFormatted})`}
-                            </p>
-                          )}
-                        </td>
-                        <td className="py-3 px-3 text-xs whitespace-nowrap">
-                          <div className="font-medium text-[#292323]">{o.paymentMethod}</div>
-                          <div
-                            className={`font-semibold ${
-                              o.paymentStatus === 'Paid' ? 'text-emerald-700' : 'text-amber-700'
-                            }`}
-                          >
-                            {o.paymentStatus}
+                  {filtered.map(({ order: o, tracking }) => (
+                    <tr key={o.id} className="hover:bg-[#FFF5E9]/30 align-top">
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedOrder(o)}
+                          className="font-mono-num font-semibold text-[#711B2B] hover:underline cursor-pointer"
+                        >
+                          {o.orderNumber}
+                        </button>
+                        <p className="text-[11px] text-[#292323]/55 font-mono-num">
+                          {new Date(o.createdAt).toLocaleTimeString('en-IN', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </p>
+                      </td>
+                      <td className="py-3 px-3">
+                        <p className="font-semibold text-[#292323]">{o.customerName}</p>
+                        <p className="text-xs text-[#292323]/65 font-mono-num">
+                          {o.customerPhone}
+                        </p>
+                      </td>
+                      <td className="py-3 px-3 max-w-[240px]">
+                        {o.items.map((it) => (
+                          <div key={it.id} className="text-xs leading-snug">
+                            {it.foodName}
+                            {it.optionLabel ? ` (${it.optionLabel})` : ''} &times;{' '}
+                            <span className="font-mono-num font-semibold">{it.quantity}</span>
                           </div>
-                        </td>
-                        <td className="py-3 px-3 text-right whitespace-nowrap space-x-1.5">
-                          {!tracking.isTerminal ? (
-                            <>
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => void handleAddDelay(o)}
-                                className="px-2.5 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 disabled:opacity-60 cursor-pointer"
-                              >
-                                +5 Mins Delay
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => setCancelTarget(o)}
-                                className="px-2.5 py-1.5 rounded-lg bg-red-700 text-white text-xs font-semibold hover:bg-red-800 disabled:opacity-60 cursor-pointer"
-                              >
-                                Cancel Order
-                              </button>
-                            </>
-                          ) : (
-                            <span className="text-xs font-semibold text-red-700">Cancelled</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                        ))}
+                      </td>
+                      <td className="py-3 px-3 font-mono-num font-bold whitespace-nowrap">
+                        ₹{o.totalAmount}
+                      </td>
+                      <td className="py-3 px-3 text-xs whitespace-nowrap font-medium">
+                        {formatOrderType(o)}
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap space-y-1">
+                        <span
+                          className={`inline-block text-[11px] font-semibold px-2 py-0.5 rounded border ${getStageBadgeClass(
+                            tracking.stageLabel,
+                          )}`}
+                        >
+                          {tracking.stageLabel}
+                        </span>
+                        {!tracking.isTerminal && (
+                          <p className="text-[11px] font-mono-num text-[#292323]/65">
+                            {tracking.isReady
+                              ? 'Ready / Served'
+                              : `${tracking.estimatedReadyLabel} (${tracking.remainingFormatted})`}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-xs whitespace-nowrap">
+                        <div className="font-medium text-[#292323]">{o.paymentMethod}</div>
+                        <div
+                          className={`font-semibold ${
+                            o.paymentStatus === 'Paid' ? 'text-emerald-700' : 'text-amber-700'
+                          }`}
+                        >
+                          {o.paymentStatus}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             )}
@@ -886,53 +693,6 @@ export function AdminOrdersSection({
         </>
       )}
 
-      {/* Cancel Order Confirmation Modal */}
-      {cancelTarget && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 border border-[#711B2B]/15 shadow-xl">
-            <div className="flex items-start justify-between">
-              <div>
-                <h3 className="font-display text-xl font-bold text-red-800">
-                  Cancel Order {cancelTarget.orderNumber}?
-                </h3>
-                <p className="text-xs text-[#292323]/70 mt-0.5">
-                  {cancelTarget.customerName} · {formatOrderType(cancelTarget)} · ₹
-                  {cancelTarget.totalAmount}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCancelTarget(null)}
-                className="p-1 rounded hover:bg-[#FFF5E9] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <p className="text-xs text-[#292323]/80">
-              Cancelling this order will immediately stop the customer&apos;s live countdown tracker
-              and mark the order as <strong>Cancelled</strong> in Firebase Realtime Database.
-            </p>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setCancelTarget(null)}
-                className="px-4 py-2 rounded-lg border border-[#292323]/20 text-xs font-semibold cursor-pointer"
-              >
-                Keep Order
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleCancelOrder(cancelTarget)}
-                className="px-4 py-2 rounded-lg bg-red-700 text-white text-xs font-semibold hover:bg-red-800 cursor-pointer"
-              >
-                Confirm Cancel Order
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Order Detail, Payment Confirmation & Receipt Modal (click Order ID to open) */}
       {selectedOrder && (() => {
         const selTracking = computeOrderTrackingState(selectedOrder, trackingStages, nowMs);
         return (

@@ -22,6 +22,7 @@ import {
   generateCafeOrderId,
   getGpsEnabledFromRtdb,
   getLoyaltyAccountFromRtdb,
+  getOwnerWhatsappFromRtdb,
   normalizeLoyaltyPhone,
   recordOrderLoyaltyInRtdb,
   saveOrderToRtdb,
@@ -98,16 +99,13 @@ export function CartPage({
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState('');
 
-  // 5-minute anti-spam cooldown in localStorage
   const [cooldownMs, setCooldownMs] = useState<number>(() => getRemainingOrderCooldownMs());
 
-  // Loyalty Points balance & redemption state (1 Point = ₹1 discount)
   const [loyaltyAccount, setLoyaltyAccount] = useState<LoyaltyAccountRecord | null>(null);
   const [loyaltyLoading, setLoyaltyLoading] = useState(false);
   const [redeemEnabled, setRedeemEnabled] = useState(false);
   const [redeemPointsInput, setRedeemPointsInput] = useState('');
 
-  // In-cafe GPS geofencing check (within settings.geoRadiusMeters, default 80m)
   const [geoState, setGeoState] = useState<GeoState>({
     status: 'idle',
     distanceMeters: null,
@@ -159,7 +157,6 @@ export function CartPage({
     setLoyaltyLoading(true);
     const lookupLoyalty = async () => {
       try {
-        // Strictly read from Firebase Realtime Database /loyalty/{phone} — zero fallback or localStorage cache
         const account = await getLoyaltyAccountFromRtdb(normalizedEnteredPhone).catch(() => null);
         if (!cancelled) {
           setLoyaltyAccount(account);
@@ -185,7 +182,6 @@ export function CartPage({
     };
   }, [normalizedEnteredPhone]);
 
-  // Stable idempotency key per cart configuration to prevent duplicate orders on double-click/retry
   const cartSignature = cart.map((c) => `${c.key}:${c.quantity}`).join('|');
   const idempotencyKeyRef = useRef<string>(
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -331,7 +327,6 @@ export function CartPage({
 
     setPlacing(true);
     try {
-      // Check live /settings/gpsEnabled in Firebase RTDB; skip GPS completely when false
       const gpsLockActive = await Promise.race([
         getGpsEnabledFromRtdb(settings.geoCheckEnabled),
         new Promise<boolean>((resolve) =>
@@ -349,6 +344,14 @@ export function CartPage({
         verifiedCoords = geoResult.coords;
       }
 
+      // Always read the latest saved Admin WhatsApp number live from Firebase /settings
+      const liveOwnerWhatsapp = await Promise.race([
+        getOwnerWhatsappFromRtdb(settings.whatsappNumber),
+        new Promise<string>((resolve) =>
+          window.setTimeout(() => resolve(settings.whatsappNumber), 2500),
+        ),
+      ]);
+
       let confirmedOrder: OrderRecord;
       let accessToken = '';
       let whatsappOrderUrl = '';
@@ -358,6 +361,7 @@ export function CartPage({
         const res = await apiRequest<{
           order: OrderRecord;
           accessToken: string;
+          whatsappUrl?: string;
           whatsappOrderUrl?: string;
           loyaltyMirroredToRtdb?: boolean;
         }>('/api/orders', {
@@ -382,13 +386,14 @@ export function CartPage({
         });
 
         confirmedOrder = res.order;
-        accessToken = res.accessToken;
+        accessToken = res.accessToken || '';
         loyaltySyncedToRtdb = Boolean(res.loyaltyMirroredToRtdb);
-        whatsappOrderUrl =
-          res.whatsappOrderUrl ||
-          buildDirectWhatsappOrderUrl(settings.cafeName, settings.whatsappNumber, res.order);
+        whatsappOrderUrl = buildDirectWhatsappOrderUrl(
+          settings.cafeName,
+          liveOwnerWhatsapp || settings.whatsappNumber,
+          res.order,
+        );
 
-        // Save directly at /orders/{orderId} in Firebase Realtime Database
         try {
           const savedOrderId = await Promise.race([
             saveOrderToRtdb(confirmedOrder),
@@ -400,10 +405,9 @@ export function CartPage({
             confirmedOrder = { ...confirmedOrder, orderNumber: savedOrderId };
           }
         } catch {
-          // Server already mirrored to RTDB; keep checkout seamless
+          // Keep checkout seamless
         }
       } catch (apiErr) {
-        // Never bypass 4xx validation errors (outside geofence, invalid input)
         if (apiErr instanceof ApiError && apiErr.status >= 400 && apiErr.status < 500) {
           throw apiErr;
         }
@@ -460,7 +464,7 @@ export function CartPage({
           confirmedOrder = fallbackOrder;
           whatsappOrderUrl = buildDirectWhatsappOrderUrl(
             settings.cafeName,
-            settings.whatsappNumber,
+            liveOwnerWhatsapp || settings.whatsappNumber,
             fallbackOrder,
           );
         } catch {
@@ -468,7 +472,6 @@ export function CartPage({
         }
       }
 
-      // Update /loyalty/{phone} directly in Firebase RTDB if not already mirrored by server
       if (phoneDigits && !loyaltySyncedToRtdb) {
         try {
           await Promise.race([
@@ -482,18 +485,16 @@ export function CartPage({
             new Promise((resolve) => window.setTimeout(resolve, 4000)),
           ]);
         } catch {
-          // Non-blocking so checkout completes smoothly
+          // Non-blocking
         }
       }
 
-      // Activate 5-minute anti-spam cooldown (orders are strictly stored in Firebase RTDB — zero localStorage order caching)
       recordOrderCooldownTimestamp();
       setCooldownMs(getRemainingOrderCooldownMs());
 
       onClearCart();
       onOrderConfirmed(confirmedOrder, accessToken, whatsappOrderUrl);
 
-      // Automatically open pre-filled WhatsApp order message link so customer can send directly to admin
       if (whatsappOrderUrl) {
         openExternalLink(whatsappOrderUrl);
       }
@@ -662,7 +663,6 @@ export function CartPage({
             ))}
           </div>
 
-          {/* Pay at Counter Info Card */}
           <div className="bg-white rounded-xl border border-[#711B2B]/12 p-5 flex items-start gap-3.5">
             <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
             <div className="space-y-1 text-xs sm:text-sm">
@@ -764,7 +764,6 @@ export function CartPage({
                 </p>
               </div>
 
-              {/* Live Loyalty Points Earning & Redemption Panel */}
               {normalizedEnteredPhone && (
                 <div className="rounded-xl bg-[#FFF5E9]/70 border border-[#C7A36A]/45 p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
@@ -1004,7 +1003,6 @@ export function CartPage({
                 </div>
               )}
 
-              {/* In-Cafe GPS Geofencing Check — hidden completely when /settings/gpsEnabled is false */}
               {settings.geoCheckEnabled && (
                 <div
                   className={`rounded-xl border p-3.5 space-y-2.5 ${

@@ -28,10 +28,6 @@ interface AdminMenuSectionProps {
   onRefresh: () => void;
 }
 
-/**
- * Compress uploaded dish photos to compact 640x480 JPEG (~60-90 KB)
- * so Firebase Realtime Database saves immediately and menu cards load fast.
- */
 async function optimizeImageFileToDataUrl(file: File): Promise<string> {
   if (!file.type.startsWith('image/')) {
     throw new Error('Please choose a valid image file (JPEG, PNG, or WebP).');
@@ -97,7 +93,6 @@ export function AdminMenuSection({
   const [busyItemId, setBusyItemId] = useState<number | null>(null);
   const [syncingPhotos, setSyncingPhotos] = useState(false);
 
-  // Item form state
   const [formCategoryId, setFormCategoryId] = useState<number>(categories[0]?.id || 1);
   const [formName, setFormName] = useState('');
   const [formPrice, setFormPrice] = useState('140');
@@ -112,7 +107,6 @@ export function AdminMenuSection({
   >([]);
   const [formUploading, setFormUploading] = useState(false);
 
-  // Category form state
   const [catName, setCatName] = useState('');
   const [catDesc, setCatDesc] = useState('');
   const [catTiming, setCatTiming] = useState('');
@@ -123,7 +117,6 @@ export function AdminMenuSection({
   const [msg, setMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Photo verification audit across all menu items
   const photoAudit = useMemo(() => {
     const urlCounts = new Map<string, number>();
     for (const item of items) {
@@ -176,14 +169,128 @@ export function AdminMenuSection({
     const filename = extractUploadedMediaFilename(url);
     if (!filename) return;
     try {
-      await apiRequest(`/api/admin/upload/${encodeURIComponent(filename)}`, { method: 'DELETE', token, }); } catch { // Best-effort cleanup } };  const openNewItem = () => { setEditingItem(null); setCreatingItem(true); setFormCategoryId(categories[0]?.id \vert{}\vert{} 1); setFormName(''); setFormPrice('120'); setFormDesc(''); setFormImageUrl(''); setFormVegType('veg'); setFormAvailable(true); setFormPopular(false); setFormBestSeller(false); setFormOptions([]); setErrorMsg(''); };  const openEditItem = (item: FoodItem) => { setCreatingItem(false); setEditingItem(item); setFormCategoryId(item.categoryId); setFormName(item.name); setFormPrice(String(item.price)); setFormDesc(item.description); setFormImageUrl(item.imageUrl \vert{}\vert{} ''); setFormVegType(item.vegType); setFormAvailable(item.isAvailable); setFormPopular(item.isPopular); setFormBestSeller(item.isBestSeller); setFormOptions( item.options.map((o) => ({ optionGroup: o.optionGroup, label: o.label, price: o.price, })), ); setErrorMsg(''); };  const handleFormImageUpload = async (e: ChangeEvent<HTMLInputElement>) => { const file = e.target.files?.[0]; e.target.value = ''; if (!file) return; setFormUploading(true); setErrorMsg(''); setMsg(''); try { const dataUrl = await optimizeImageFileToDataUrl(file); setFormImageUrl(dataUrl); try { const res = await apiRequest<{ imageUrl?: string }>('/api/admin/upload', { method: 'POST', token, body: { filename: file.name, dataUrl, foodItemId: editingItem?.id, }, }); if (res?.imageUrl) { setFormImageUrl(res.imageUrl); } } catch { // Keep compressed dataUrl directly if upload endpoint is offline } setMsg('Dish photograph ready. Click "Save Food Item" to publish.'); } catch (err) { setErrorMsg(err instanceof Error ? err.message : 'Upload failed.'); } finally { setFormUploading(false); } };  const handleDirectRowPhotoUpload = async ( item: FoodItem, e: ChangeEvent<HTMLInputElement>, ) => { const file = e.target.files?.[0]; e.target.value = ''; if (!file) return; setBusyItemId(item.id); setErrorMsg(''); setMsg(''); try { const previousUrl = item.imageUrl; const dataUrl = await optimizeImageFileToDataUrl(file); let finalImageUrl = dataUrl; try { const uploaded = await apiRequest<{ imageUrl?: string }>('/api/admin/upload', { method: 'POST', token, body: { filename: file.name, dataUrl, foodItemId: item.id, }, }); if (uploaded?.imageUrl) { finalImageUrl = uploaded.imageUrl; } } catch { // Keep compressed dataUrl directly } await apiRequest(`/api/admin/items/${item.id}`, {
+      await apiRequest(`/api/admin/upload/${encodeURIComponent(filename)}`, {
+        method: 'DELETE',
+        token,
+      });
+    } catch {
+      // Best-effort cleanup
+    }
+  };
+
+  const openNewItem = () => {
+    setEditingItem(null);
+    setCreatingItem(true);
+    setFormCategoryId(categories[0]?.id || 1);
+    setFormName('');
+    setFormPrice('120');
+    setFormDesc('');
+    setFormImageUrl('');
+    setFormVegType('veg');
+    setFormAvailable(true);
+    setFormPopular(false);
+    setFormBestSeller(false);
+    setFormOptions([]);
+    setErrorMsg('');
+  };
+
+  const openEditItem = (item: FoodItem) => {
+    setCreatingItem(false);
+    setEditingItem(item);
+    setFormCategoryId(item.categoryId);
+    setFormName(item.name);
+    setFormPrice(String(item.price));
+    setFormDesc(item.description);
+    setFormImageUrl(item.imageUrl || '');
+    setFormVegType(item.vegType);
+    setFormAvailable(item.isAvailable);
+    setFormPopular(item.isPopular);
+    setFormBestSeller(item.isBestSeller);
+    setFormOptions(
+      item.options.map((o) => ({
+        optionGroup: o.optionGroup,
+        label: o.label,
+        price: o.price,
+      })),
+    );
+    setErrorMsg('');
+  };
+
+  const handleFormImageUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setFormUploading(true);
+    setErrorMsg('');
+    setMsg('');
+    try {
+      const dataUrl = await optimizeImageFileToDataUrl(file);
+      setFormImageUrl(dataUrl);
+      try {
+        const res = await apiRequest<{ imageUrl?: string }>('/api/admin/upload', {
+          method: 'POST',
+          token,
+          body: {
+            filename: file.name,
+            dataUrl,
+            foodItemId: editingItem?.id,
+          },
+        });
+        if (res?.imageUrl) {
+          setFormImageUrl(res.imageUrl);
+        }
+      } catch {
+        // Keep compressed dataUrl directly
+      }
+      setMsg('Dish photograph ready. Click "Save Food Item" to publish.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Upload failed.');
+    } finally {
+      setFormUploading(false);
+    }
+  };
+
+  const handleDirectRowPhotoUpload = async (
+    item: FoodItem,
+    e: ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBusyItemId(item.id);
+    setErrorMsg('');
+    setMsg('');
+    try {
+      const previousUrl = item.imageUrl;
+      const dataUrl = await optimizeImageFileToDataUrl(file);
+      let finalImageUrl = dataUrl;
+      try {
+        const uploaded = await apiRequest<{ imageUrl?: string }>('/api/admin/upload', {
+          method: 'POST',
+          token,
+          body: {
+            filename: file.name,
+            dataUrl,
+            foodItemId: item.id,
+          },
+        });
+        if (uploaded?.imageUrl) {
+          finalImageUrl = uploaded.imageUrl;
+        }
+      } catch {
+        // Keep compressed dataUrl directly
+      }
+
+      await apiRequest(`/api/admin/items/${item.id}`, {
         method: 'PATCH',
         token,
         body: { imageUrl: finalImageUrl },
       });
+
       if (previousUrl && previousUrl !== finalImageUrl) {
         await cleanupMediaFileIfUploaded(previousUrl);
       }
+
       setMsg(
         previousUrl
           ? `Replaced photograph for "${item.name}".`
@@ -194,7 +301,20 @@ export function AdminMenuSection({
       }
       onRefresh();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : `Unable to upload photo for ${item.name}.`); } finally { setBusyItemId(null); } };  const handleDirectRowPhotoDelete = async (item: FoodItem) => { if (!item.imageUrl) return; setBusyItemId(item.id); setErrorMsg(''); setMsg(''); try { const previousUrl = item.imageUrl; await apiRequest(`/api/admin/items/${item.id}`, {
+      setErrorMsg(err instanceof Error ? err.message : `Unable to upload photo for ${item.name}.`);
+    } finally {
+      setBusyItemId(null);
+    }
+  };
+
+  const handleDirectRowPhotoDelete = async (item: FoodItem) => {
+    if (!item.imageUrl) return;
+    setBusyItemId(item.id);
+    setErrorMsg('');
+    setMsg('');
+    try {
+      const previousUrl = item.imageUrl;
+      await apiRequest(`/api/admin/items/${item.id}`, {
         method: 'PATCH',
         token,
         body: { imageUrl: '' },
@@ -257,14 +377,38 @@ export function AdminMenuSection({
         options: formOptions,
       };
       if (editingItem) {
-        await apiRequest(`/api/admin/items/${editingItem.id}`, { method: 'PATCH', token, body: payload, }); if (previousUrl && previousUrl !== payload.imageUrl) { await cleanupMediaFileIfUploaded(previousUrl); } setMsg(`Updated "${formName}".`);
+        await apiRequest(`/api/admin/items/${editingItem.id}`, {
+          method: 'PATCH',
+          token,
+          body: payload,
+        });
+        if (previousUrl && previousUrl !== payload.imageUrl) {
+          await cleanupMediaFileIfUploaded(previousUrl);
+        }
+        setMsg(`Updated "${formName}".`);
       } else {
         await apiRequest('/api/admin/items', {
           method: 'POST',
           token,
           body: payload,
         });
-        setMsg(`Created "${formName}".`); } setEditingItem(null); setCreatingItem(false); onRefresh(); } catch (err) { setErrorMsg(err instanceof Error ? err.message : 'Unable to save dish.'); } finally { setSaving(false); } };  const handleQuickToggle = async ( item: FoodItem, field: 'isAvailable' \vert{} 'isPopular' \vert{} 'isBestSeller', ) => { await apiRequest(`/api/admin/items/${item.id}`, {
+        setMsg(`Created "${formName}".`);
+      }
+      setEditingItem(null);
+      setCreatingItem(false);
+      onRefresh();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to save dish.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleQuickToggle = async (
+    item: FoodItem,
+    field: 'isAvailable' | 'isPopular' | 'isBestSeller',
+  ) => {
+    await apiRequest(`/api/admin/items/${item.id}`, {
       method: 'PATCH',
       token,
       body: { [field]: !item[field] },
@@ -273,7 +417,22 @@ export function AdminMenuSection({
   };
 
   const handleDeleteItem = async (item: FoodItem) => {
-    await apiRequest(`/api/admin/items/${item.id}`, { method: 'DELETE', token, }); if (item.imageUrl) { await cleanupMediaFileIfUploaded(item.imageUrl); } onRefresh(); };  const handleSaveCategory = async (e: FormEvent) => { e.preventDefault(); setSaving(true); try { if (editingCat) { await apiRequest(`/api/admin/categories/${editingCat.id}`, {
+    await apiRequest(`/api/admin/items/${item.id}`, {
+      method: 'DELETE',
+      token,
+    });
+    if (item.imageUrl) {
+      await cleanupMediaFileIfUploaded(item.imageUrl);
+    }
+    onRefresh();
+  };
+
+  const handleSaveCategory = async (e: FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      if (editingCat) {
+        await apiRequest(`/api/admin/categories/${editingCat.id}`, {
           method: 'PATCH',
           token,
           body: {
@@ -480,7 +639,6 @@ export function AdminMenuSection({
         </div>
       </div>
 
-      {/* Dish Photography Coverage & Verification Summary */}
       <div className="bg-white rounded-xl border border-[#711B2B]/15 p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-4">
@@ -534,11 +692,25 @@ export function AdminMenuSection({
             <button
               type="button"
               onClick={() => setActiveView('checklist')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${ activeView === 'checklist' ? 'bg-[#711B2B] text-white' : 'text-[#292323]/75 hover:text-[#711B2B]' }`} > <ClipboardCheck className="w-3.5 h-3.5" /> Image Verification Checklist </button> </div> </div>  {/* Progress Bar */} <div className="w-full h-2 rounded-full bg-[#FFF5E9] overflow-hidden border border-[#711B2B]/10"> <div className="h-full bg-emerald-700 transition-all duration-500" style={{ width: `${photoAudit.coveragePercent}%` }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                activeView === 'checklist'
+                  ? 'bg-[#711B2B] text-white'
+                  : 'text-[#292323]/75 hover:text-[#711B2B]'
+              }`}
+            >
+              <ClipboardCheck className="w-3.5 h-3.5" />
+              Image Verification Checklist
+            </button>
+          </div>
+        </div>
+
+        <div className="w-full h-2 rounded-full bg-[#FFF5E9] overflow-hidden border border-[#711B2B]/10">
+          <div
+            className="h-full bg-emerald-700 transition-all duration-500"
+            style={{ width: `${photoAudit.coveragePercent}%` }}
           />
         </div>
 
-        {/* Per-category coverage strip */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
           {photoAudit.byCategory.map(({ category, total, verified, missing }) => (
             <button
@@ -581,7 +753,346 @@ export function AdminMenuSection({
         >
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-display text-xl font-bold text-[#711B2B]">
-              {editingItem ? `Edit: ${editingItem.name}` : 'Add New Food Item'} </h3> <button type="button" onClick={() => { setEditingItem(null); setCreatingItem(false); }} className="p-1.5 rounded-lg text-[#292323]/60 hover:bg-[#FFF5E9] cursor-pointer" aria-label="Close form" > <X className="w-4 h-4" /> </button> </div>  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"> <div> <label className="block text-xs font-semibold mb-1">Category *</label> <select value={formCategoryId} onChange={(e) => setFormCategoryId(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg border border-[#711B2B]/20 text-sm bg-white" > {categories.map((c) => ( <option key={c.id} value={c.id}> {c.name} </option> ))} </select> </div> <div> <label className="block text-xs font-semibold mb-1">Dish Name *</label> <input type="text" required value={formName} onChange={(e) => setFormName(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-[#711B2B]/20 text-sm" /> </div> <div> <label className="block text-xs font-semibold mb-1">Base Price (₹) *</label> <input type="number" required min={1} value={formPrice} onChange={(e) => setFormPrice(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-[#711B2B]/20 text-sm font-mono-num" /> </div> </div>  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start"> <div className="lg:col-span-7 space-y-3"> <div> <label className="block text-xs font-semibold mb-1">Description</label> <textarea rows={3} value={formDesc} onChange={(e) => setFormDesc(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-[#711B2B]/20 text-sm" /> </div>  <div> <label className="block text-xs font-semibold mb-1"> Dish Photograph URL (or upload directly) </label> <div className="flex flex-wrap items-center gap-2"> <input type="text" value={formImageUrl} onChange={(e) => setFormImageUrl(e.target.value)} placeholder="Upload a dish photo or paste verified image path" className="flex-1 min-w-[200px] px-3 py-2 rounded-lg border border-[#711B2B]/20 text-xs" /> <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#711B2B]/25 bg-[#FFF5E9] text-xs font-semibold text-[#711B2B] hover:bg-[#711B2B] hover:text-white transition-colors cursor-pointer"> {formUploading ? ( <Loader2 className="w-3.5 h-3.5 animate-spin" /> ) : ( <Upload className="w-3.5 h-3.5" /> )} {formImageUrl ? 'Replace Photo' : 'Upload Photo'} <input type="file" accept="image/*" onChange={handleFormImageUpload} disabled={formUploading} className="hidden" /> </label> {formImageUrl && ( <button type="button" onClick={() => setFormImageUrl('')} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-red-200 bg-red-50 text-xs font-semibold text-red-700 hover:bg-red-100 cursor-pointer" > <Trash2 className="w-3.5 h-3.5" /> Remove </button> )} </div> </div> </div>  {/* Live 4:3 Photograph Preview Card */} <div className="lg:col-span-5"> <p className="text-xs font-semibold mb-1.5">Live Card Preview (4:3)</p> <div className="w-full max-w-[280px] aspect-[4/3] rounded-xl overflow-hidden border border-[#711B2B]/15 bg-[#FFF5E9]/70 flex items-center justify-center"> {formImageUrl ? ( <img src={formImageUrl} alt={formName \vert{}\vert{} 'Dish preview'} referrerPolicy="no-referrer" className="w-full h-full object-cover" /> ) : ( <div className="text-center px-4"> <Camera className="w-6 h-6 text-amber-700/70 mx-auto mb-1.5" /> <p className="text-xs font-semibold text-amber-800">Flagged for Photo Upload</p> <p className="text-[11px] text-[#292323]/60 mt-0.5"> Upload a matching 4:3 photograph of this dish </p> </div> )} </div> </div> </div>  <div className="flex flex-wrap items-center gap-5 text-sm"> <select value={formVegType} onChange={(e) => setFormVegType(e.target.value as 'veg' \vert{} 'egg' \vert{} 'non_veg')} className="px-3 py-1.5 rounded-lg border border-[#711B2B]/20 text-xs bg-white" > <option value="veg">Veg</option> <option value="egg">Egg</option> <option value="non_veg">Non-Veg</option> </select> <label className="inline-flex items-center gap-2 text-xs font-medium"> <input type="checkbox" checked={formAvailable} onChange={(e) => setFormAvailable(e.target.checked)} /> Available </label> <label className="inline-flex items-center gap-2 text-xs font-medium"> <input type="checkbox" checked={formPopular} onChange={(e) => setFormPopular(e.target.checked)} /> Popular Dish </label> <label className="inline-flex items-center gap-2 text-xs font-medium"> <input type="checkbox" checked={formBestSeller} onChange={(e) => setFormBestSeller(e.target.checked)} /> Best Seller </label> </div>  {/* Options Editor (Portion / Taste / Choice) */} <div className="pt-2 border-t border-[#292323]/10 space-y-2"> <div className="flex items-center justify-between"> <span className="text-xs font-semibold text-[#292323]"> Portion / Sweet-Salted / Choice Options </span> <button type="button" onClick={() => setFormOptions((prev) => [ ...prev, { optionGroup: 'Portion', label: '', price: Number(formPrice) \vert{}\vert{} 40 }, ]) } className="text-xs font-semibold text-[#711B2B] hover:underline cursor-pointer" > + Add Option </button> </div> {formOptions.map((opt, idx) => ( <div key={idx} className="grid grid-cols-12 gap-2"> <input type="text" value={opt.optionGroup} onChange={(e) => setFormOptions((prev) => prev.map((o, i) => (i === idx ? { ...o, optionGroup: e.target.value } : o)), ) } placeholder="Group (e.g. Taste)" className="col-span-4 px-2.5 py-1.5 rounded border border-[#711B2B]/20 text-xs" /> <input type="text" value={opt.label} onChange={(e) => setFormOptions((prev) => prev.map((o, i) => (i === idx ? { ...o, label: e.target.value } : o)), ) } placeholder="Label (e.g. Sweet)" className="col-span-4 px-2.5 py-1.5 rounded border border-[#711B2B]/20 text-xs" /> <input type="number" value={opt.price} onChange={(e) => setFormOptions((prev) => prev.map((o, i) => i === idx ? { ...o, price: Number(e.target.value) \vert{}\vert{} 0 } : o, ), ) } className="col-span-3 px-2.5 py-1.5 rounded border border-[#711B2B]/20 text-xs font-mono-num" /> <button type="button" onClick={() => setFormOptions((prev) => prev.filter((_, i) => i !== idx))} className="col-span-1 text-red-700 text-xs cursor-pointer" > &times; </button> </div> ))} </div>  <div className="flex gap-2 pt-2"> <button type="submit" disabled={saving \vert{}\vert{} formUploading} className="px-5 py-2 rounded-lg bg-[#711B2B] text-white text-sm font-semibold disabled:opacity-50 cursor-pointer" > {saving ? 'Saving...' : 'Save Food Item'} </button> <button type="button" onClick={() => { setEditingItem(null); setCreatingItem(false); }} className="px-4 py-2 rounded-lg border border-[#711B2B]/20 text-sm cursor-pointer" > Cancel </button> </div> </form> )}  {/* Filter Bar */} <div className="bg-white rounded-xl border border-[#711B2B]/12 p-4 flex flex-col md:flex-row gap-3"> <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search menu items..." className="flex-1 px-3.5 py-2 rounded-lg border border-[#711B2B]/20 text-sm" /> <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value === 'all' ? 'all' : Number(e.target.value)) } className="px-3 py-2 rounded-lg border border-[#711B2B]/20 text-sm bg-white" > <option value="all">All Categories</option> {categories.map((c) => ( <option key={c.id} value={c.id}> {c.name} </option> ))} </select> <select value={photoFilter} onChange={(e) => setPhotoFilter(e.target.value as 'all' \vert{} 'missing' \vert{} 'verified' \vert{} 'duplicate') } className="px-3 py-2 rounded-lg border border-[#711B2B]/20 text-sm bg-white" > <option value="all">All Photo Statuses</option> <option value="missing">Flagged for Upload ({photoAudit.missingCount})</option> <option value="verified">Verified Photos ({photoAudit.verifiedCount})</option> {photoAudit.duplicateCount > 0 && ( <option value="duplicate">Duplicate Photos ({photoAudit.duplicateCount})</option> )} </select> </div>  {activeView === 'checklist' ? ( /* Category-Grouped Final Image Verification Checklist */ <div className="space-y-6"> {photoAudit.byCategory .filter(({ category }) => categoryFilter === 'all' \vert{}\vert{} category.id === categoryFilter) .map(({ category, total, verified, items: catItems }) => { const visibleCatItems = catItems.filter((item) => { if (search.trim() && !item.name.toLowerCase().includes(search.trim().toLowerCase())) { return false; } const trimmedUrl = (item.imageUrl \vert{}\vert{} '').trim(); const isDup = Boolean(trimmedUrl) && photoAudit.duplicateUrls.has(trimmedUrl); if (photoFilter === 'missing' && trimmedUrl) return false; if (photoFilter === 'verified' && (!trimmedUrl \vert{}\vert{} isDup)) return false; if (photoFilter === 'duplicate' && !isDup) return false; return true; });  if (visibleCatItems.length === 0) return null;  return ( <div key={category.id} className="bg-white rounded-xl border border-[#711B2B]/12 overflow-hidden" > <div className="px-4 py-3 bg-[#FFF5E9]/70 border-b border-[#711B2B]/12 flex flex-wrap items-center justify-between gap-2"> <h3 className="font-display text-lg font-bold text-[#711B2B]"> {category.name} </h3> <span className="text-xs font-mono-num font-semibold text-[#292323]/75"> {verified} / {total} Verified </span> </div>  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 p-4"> {visibleCatItems.map((item) => { const trimmedUrl = (item.imageUrl \vert{}\vert{} '').trim(); const isDup = Boolean(trimmedUrl) && photoAudit.duplicateUrls.has(trimmedUrl); const isBusy = busyItemId === item.id;  return ( <div key={item.id} className="rounded-xl border border-[#711B2B]/12 p-3 flex items-center gap-3 bg-[#FFFDFB]" > {trimmedUrl ? ( <button type="button" onClick={() => setPreviewItem(item)} className="w-20 aspect-[4/3] rounded-lg overflow-hidden border border-[#711B2B]/15 shrink-0 relative group cursor-pointer" title={`Preview ${item.name}`}
+              {editingItem ? `Edit: ${editingItem.name}` : 'Add New Food Item'}
+            </h3>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingItem(null);
+                setCreatingItem(false);
+              }}
+              className="p-1.5 rounded-lg text-[#292323]/60 hover:bg-[#FFF5E9] cursor-pointer"
+              aria-label="Close form"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-semibold mb-1">Category *</label>
+              <select
+                value={formCategoryId}
+                onChange={(e) => setFormCategoryId(Number(e.target.value))}
+                className="w-full px-3 py-2 rounded-lg border border-[#711B2B]/20 text-sm bg-white"
+              >
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Dish Name *</label>
+              <input
+                type="text"
+                required
+                value={formName}
+                onChange={(e) => setFormName(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-[#711B2B]/20 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Base Price (₹) *</label>
+              <input
+                type="number"
+                required
+                min={1}
+                value={formPrice}
+                onChange={(e) => setFormPrice(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-[#711B2B]/20 text-sm font-mono-num"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <div className="lg:col-span-7 space-y-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Description</label>
+                <textarea
+                  rows={3}
+                  value={formDesc}
+                  onChange={(e) => setFormDesc(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#711B2B]/20 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Dish Photograph URL (or upload directly)
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={formImageUrl}
+                    onChange={(e) => setFormImageUrl(e.target.value)}
+                    placeholder="Upload a dish photo or paste verified image path"
+                    className="flex-1 min-w-[200px] px-3 py-2 rounded-lg border border-[#711B2B]/20 text-xs"
+                  />
+                  <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#711B2B]/25 bg-[#FFF5E9] text-xs font-semibold text-[#711B2B] hover:bg-[#711B2B] hover:text-white transition-colors cursor-pointer">
+                    {formUploading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    {formImageUrl ? 'Replace Photo' : 'Upload Photo'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleFormImageUpload}
+                      disabled={formUploading}
+                      className="hidden"
+                    />
+                  </label>
+                  {formImageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setFormImageUrl('')}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-red-200 bg-red-50 text-xs font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="lg:col-span-5">
+              <p className="text-xs font-semibold mb-1.5">Live Card Preview (4:3)</p>
+              <div className="w-full max-w-[280px] aspect-[4/3] rounded-xl overflow-hidden border border-[#711B2B]/15 bg-[#FFF5E9]/70 flex items-center justify-center">
+                {formImageUrl ? (
+                  <img
+                    src={formImageUrl}
+                    alt={formName || 'Dish preview'}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <div className="text-center px-4">
+                    <Camera className="w-6 h-6 text-amber-700/70 mx-auto mb-1.5" />
+                    <p className="text-xs font-semibold text-amber-800">Flagged for Photo Upload</p>
+                    <p className="text-[11px] text-[#292323]/60 mt-0.5">
+                      Upload a matching 4:3 photograph of this dish
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-5 text-sm">
+            <select
+              value={formVegType}
+              onChange={(e) => setFormVegType(e.target.value as 'veg' | 'egg' | 'non_veg')}
+              className="px-3 py-1.5 rounded-lg border border-[#711B2B]/20 text-xs bg-white"
+            >
+              <option value="veg">Veg</option>
+              <option value="egg">Egg</option>
+              <option value="non_veg">Non-Veg</option>
+            </select>
+            <label className="inline-flex items-center gap-2 text-xs font-medium">
+              <input
+                type="checkbox"
+                checked={formAvailable}
+                onChange={(e) => setFormAvailable(e.target.checked)}
+              />
+              Available
+            </label>
+            <label className="inline-flex items-center gap-2 text-xs font-medium">
+              <input
+                type="checkbox"
+                checked={formPopular}
+                onChange={(e) => setFormPopular(e.target.checked)}
+              />
+              Popular Dish
+            </label>
+            <label className="inline-flex items-center gap-2 text-xs font-medium">
+              <input
+                type="checkbox"
+                checked={formBestSeller}
+                onChange={(e) => setFormBestSeller(e.target.checked)}
+              />
+              Best Seller
+            </label>
+          </div>
+
+          <div className="pt-2 border-t border-[#292323]/10 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-[#292323]">
+                Portion / Sweet-Salted / Choice Options
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setFormOptions((prev) => [
+                    ...prev,
+                    { optionGroup: 'Portion', label: '', price: Number(formPrice) || 40 },
+                  ])
+                }
+                className="text-xs font-semibold text-[#711B2B] hover:underline cursor-pointer"
+              >
+                + Add Option
+              </button>
+            </div>
+            {formOptions.map((opt, idx) => (
+              <div key={idx} className="grid grid-cols-12 gap-2">
+                <input
+                  type="text"
+                  value={opt.optionGroup}
+                  onChange={(e) =>
+                    setFormOptions((prev) =>
+                      prev.map((o, i) => (i === idx ? { ...o, optionGroup: e.target.value } : o)),
+                    )
+                  }
+                  placeholder="Group (e.g. Taste)"
+                  className="col-span-4 px-2.5 py-1.5 rounded border border-[#711B2B]/20 text-xs"
+                />
+                <input
+                  type="text"
+                  value={opt.label}
+                  onChange={(e) =>
+                    setFormOptions((prev) =>
+                      prev.map((o, i) => (i === idx ? { ...o, label: e.target.value } : o)),
+                    )
+                  }
+                  placeholder="Label (e.g. Sweet)"
+                  className="col-span-4 px-2.5 py-1.5 rounded border border-[#711B2B]/20 text-xs"
+                />
+                <input
+                  type="number"
+                  value={opt.price}
+                  onChange={(e) =>
+                    setFormOptions((prev) =>
+                      prev.map((o, i) =>
+                        i === idx ? { ...o, price: Number(e.target.value) || 0 } : o,
+                      ),
+                    )
+                  }
+                  className="col-span-3 px-2.5 py-1.5 rounded border border-[#711B2B]/20 text-xs font-mono-num"
+                />
+                <button
+                  type="button"
+                  onClick={() => setFormOptions((prev) => prev.filter((_, i) => i !== idx))}
+                  className="col-span-1 text-red-700 text-xs cursor-pointer"
+                >
+                  &times;
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex gap-2 pt-2">
+            <button
+              type="submit"
+              disabled={saving || formUploading}
+              className="px-5 py-2 rounded-lg bg-[#711B2B] text-white text-sm font-semibold disabled:opacity-50 cursor-pointer"
+            >
+              {saving ? 'Saving...' : 'Save Food Item'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingItem(null);
+                setCreatingItem(false);
+              }}
+              className="px-4 py-2 rounded-lg border border-[#711B2B]/20 text-sm cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className="bg-white rounded-xl border border-[#711B2B]/12 p-4 flex flex-col md:flex-row gap-3">
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search menu items..."
+          className="flex-1 px-3.5 py-2 rounded-lg border border-[#711B2B]/20 text-sm"
+        />
+        <select
+          value={categoryFilter}
+          onChange={(e) =>
+            setCategoryFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))
+          }
+          className="px-3 py-2 rounded-lg border border-[#711B2B]/20 text-sm bg-white"
+        >
+          <option value="all">All Categories</option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+        <select
+          value={photoFilter}
+          onChange={(e) =>
+            setPhotoFilter(e.target.value as 'all' | 'missing' | 'verified' | 'duplicate')
+          }
+          className="px-3 py-2 rounded-lg border border-[#711B2B]/20 text-sm bg-white"
+        >
+          <option value="all">All Photo Statuses</option>
+          <option value="missing">Flagged for Upload ({photoAudit.missingCount})</option>
+          <option value="verified">Verified Photos ({photoAudit.verifiedCount})</option>
+          {photoAudit.duplicateCount > 0 && (
+            <option value="duplicate">Duplicate Photos ({photoAudit.duplicateCount})</option>
+          )}
+        </select>
+      </div>
+
+      {activeView === 'checklist' ? (
+        <div className="space-y-6">
+          {photoAudit.byCategory
+            .filter(({ category }) => categoryFilter === 'all' || category.id === categoryFilter)
+            .map(({ category, total, verified, items: catItems }) => {
+              const visibleCatItems = catItems.filter((item) => {
+                if (search.trim() && !item.name.toLowerCase().includes(search.trim().toLowerCase())) {
+                  return false;
+                }
+                const trimmedUrl = (item.imageUrl || '').trim();
+                const isDup = Boolean(trimmedUrl) && photoAudit.duplicateUrls.has(trimmedUrl);
+                if (photoFilter === 'missing' && trimmedUrl) return false;
+                if (photoFilter === 'verified' && (!trimmedUrl || isDup)) return false;
+                if (photoFilter === 'duplicate' && !isDup) return false;
+                return true;
+              });
+
+              if (visibleCatItems.length === 0) return null;
+
+              return (
+                <div
+                  key={category.id}
+                  className="bg-white rounded-xl border border-[#711B2B]/12 overflow-hidden"
+                >
+                  <div className="px-4 py-3 bg-[#FFF5E9]/70 border-b border-[#711B2B]/12 flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-display text-lg font-bold text-[#711B2B]">
+                      {category.name}
+                    </h3>
+                    <span className="text-xs font-mono-num font-semibold text-[#292323]/75">
+                      {verified} / {total} Verified
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 p-4">
+                    {visibleCatItems.map((item) => {
+                      const trimmedUrl = (item.imageUrl || '').trim();
+                      const isDup = Boolean(trimmedUrl) && photoAudit.duplicateUrls.has(trimmedUrl);
+                      const isBusy = busyItemId === item.id;
+
+                      return (
+                        <div
+                          key={item.id}
+                          className="rounded-xl border border-[#711B2B]/12 p-3 flex items-center gap-3 bg-[#FFFDFB]"
+                        >
+                          {trimmedUrl ? (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewItem(item)}
+                              className="w-20 aspect-[4/3] rounded-lg overflow-hidden border border-[#711B2B]/15 shrink-0 relative group cursor-pointer"
+                              title={`Preview ${item.name}`}
                             >
                               <img
                                 src={trimmedUrl}
@@ -671,7 +1182,6 @@ export function AdminMenuSection({
             })}
         </div>
       ) : (
-        /* Items Table with Direct Photo Management */
         <div className="bg-white rounded-xl border border-[#711B2B]/12 overflow-x-auto">
           <table className="w-full text-left text-xs sm:text-sm min-w-[920px]">
             <thead className="border-b border-[#292323]/10 text-xs text-[#292323]/65 bg-[#FFF5E9]/45">
@@ -783,4 +1293,116 @@ export function AdminMenuSection({
                       <button
                         type="button"
                         onClick={() => handleQuickToggle(item, 'isAvailable')}
-                        className={`px-2.5 py-1 rounded
+                        className={`px-2.5 py-1 rounded text-xs font-semibold cursor-pointer ${
+                          item.isAvailable
+                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                            : 'bg-red-50 text-red-800 border border-red-200'
+                        }`}
+                      >
+                        {item.isAvailable ? 'In Stock' : 'Hidden'}
+                      </button>
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <input
+                        type="checkbox"
+                        checked={item.isPopular}
+                        onChange={() => handleQuickToggle(item, 'isPopular')}
+                      />
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <input
+                        type="checkbox"
+                        checked={item.isBestSeller}
+                        onChange={() => handleQuickToggle(item, 'isBestSeller')}
+                      />
+                    </td>
+                    <td className="py-2.5 px-3 text-right space-x-2">
+                      <button
+                        type="button"
+                        onClick={() => openEditItem(item)}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#711B2B] hover:underline cursor-pointer"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteItem(item)}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-red-700 hover:underline cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Delete
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {previewItem && previewItem.imageUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setPreviewItem(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-xl w-full overflow-hidden shadow-2xl border border-[#711B2B]/20"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-[#292323]/10 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-display text-lg font-bold text-[#292323] truncate">
+                  {previewItem.name}
+                </p>
+                <p className="text-xs text-[#292323]/60">
+                  Item ID #{previewItem.id} · 4:3 Menu Card Preview
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewItem(null)}
+                className="p-1.5 rounded-lg text-[#292323]/60 hover:bg-[#FFF5E9] cursor-pointer"
+                aria-label="Close preview"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="aspect-[4/3] w-full bg-[#F5E8D8] overflow-hidden">
+              <img
+                src={previewItem.imageUrl}
+                alt={previewItem.name}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            </div>
+
+            <div className="px-5 py-3.5 bg-[#FFF5E9]/50 flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#711B2B] text-white text-xs font-semibold hover:bg-[#4B101C] cursor-pointer">
+                <RefreshCw className="w-3.5 h-3.5" />
+                Replace Photograph
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => handleDirectRowPhotoUpload(previewItem, e)}
+                  className="hidden"
+                />
+              </label>
+
+              <button
+                type="button"
+                onClick={() => handleDirectRowPhotoDelete(previewItem)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-red-200 bg-white text-red-700 text-xs font-semibold hover:bg-red-50 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete Photograph
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

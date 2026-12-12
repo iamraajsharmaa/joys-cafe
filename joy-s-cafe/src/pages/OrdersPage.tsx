@@ -1,615 +1,669 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { APIProvider } from '@vis.gl/react-google-maps';
+import { MessageCircle } from 'lucide-react';
+import { apiRequest } from './lib/api';
+import { DEFAULT_GALLERY_IMAGES, DEFAULT_MENU_CATEGORIES, DEFAULT_PUBLIC_SETTINGS } from './lib/defaultCatalog';
 import {
-  Award,
-  CheckCircle2,
-  ChefHat,
-  Clock,
-  Instagram,
-  Search,
-  Sparkles,
-  Timer,
-  UtensilsCrossed,
-  XCircle,
-} from 'lucide-react';
+  subscribeToRtdbCafeLocation,
+  subscribeToRtdbGpsEnabled,
+  subscribeToRtdbTrackingStages,
+} from './lib/firebaseRtdb';
 import {
-  getLoyaltyAccountFromRtdb,
-  matchOrderInList,
-  normalizeLoyaltyPhone,
-  rtdb,
-  subscribeToRtdbOrders,
-  type LoyaltyAccountRecord,
-} from '../lib/firebaseRtdb';
+  exchangeFirebaseUserForAdminSession,
+  signOutAdmin,
+  subscribeToAdminAuthState,
+} from './lib/firebaseAdminAuth';
 import {
-  computeOrderTrackingState,
-  DEFAULT_TRACKING_STAGES,
   formatTableLabel,
-} from '../lib/orderTracking';
-import {
-  PostOrderEntertainment,
-  type EntertainmentActivity,
-} from '../components/PostOrderEntertainment';
-import type { OrderRecord, PageRoute, TrackingStageConfig } from '../types';
+  purgeLegacyOrderStorage,
+  readTableFromUrlOrSession,
+  SCANNED_TABLE_STORAGE_KEY,
+} from './lib/orderTracking';
+import type {
+  AdminSession,
+  CartEntry,
+  FeedbackEntry,
+  FoodCategory,
+  FoodItem,
+  FoodItemOption,
+  GalleryImageEntry,
+  OrderRecord,
+  PageRoute,
+  PublicCafeSettings,
+} from './types';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { Navbar } from './components/Navbar';
+import { Footer } from './components/Footer';
+import { ThankYouModal } from './components/ThankYouModal';
+import { InstagramCardGenerator } from './components/InstagramCardGenerator';
+import type { EntertainmentActivity } from './components/PostOrderEntertainment';
+import { HomePage } from './pages/HomePage';
+import { MenuPage } from './pages/MenuPage';
+import { AboutPage } from './pages/AboutPage';
+import { GalleryPage } from './pages/GalleryPage';
+import { ContactPage } from './pages/ContactPage';
+import { WiFiPage } from './pages/WiFiPage';
+import { FeedbackPage } from './pages/FeedbackPage';
+import { OrdersPage } from './pages/OrdersPage';
+import { RewardsPage } from './pages/RewardsPage';
+import { CartPage } from './pages/CartPage';
+import { AdminLoginPage } from './pages/AdminLoginPage';
+import { AdminDashboardPage } from './pages/AdminDashboardPage';
 
-interface OrdersPageProps {
-  activeTrackOrder: OrderRecord | null;
-  activeTrackToken?: string;
-  trackingStages?: TrackingStageConfig;
-  initialEntertainment?: EntertainmentActivity;
-  cardEnabled?: boolean;
-  onOpenCard: (order: OrderRecord) => void;
-  onNavigate: (page: PageRoute, extra?: string) => void;
+const CART_STORAGE_KEY = 'joys_cafe_cart_v1';
+const LAST_ORDER_ID_KEY = 'joys_cafe_last_order_id_v1';
+const LAST_ORDER_PHONE_KEY = 'joys_cafe_last_order_phone_v1';
+const ACTIVE_PAGE_KEY = 'joys_cafe_active_page_v1';
+
+function readInitialCart(): CartEntry[] {
+  try {
+    const raw = localStorage.getItem(CART_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 }
 
-export function OrdersPage({
-  activeTrackOrder,
-  trackingStages = DEFAULT_TRACKING_STAGES,
-  initialEntertainment = null,
-  cardEnabled = true,
-  onOpenCard,
-  onNavigate,
-}: OrdersPageProps) {
-  const orderStatusAnchorRef = useRef<HTMLDivElement | null>(null);
+function readSavedOrderId(): string {
+  try {
+    return String(localStorage.getItem(LAST_ORDER_ID_KEY) || '').trim().toUpperCase();
+  } catch {
+    return '';
+  }
+}
 
-  // Strictly synced in real time with Firebase Realtime Database onValue(ref(db, 'orders'))
-  const [rtdbOrders, setRtdbOrders] = useState<OrderRecord[]>([]);
-  const [rtdbLoaded, setRtdbLoaded] = useState(false);
+function readSavedOrderPhone(): string {
+  try {
+    return String(localStorage.getItem(LAST_ORDER_PHONE_KEY) || '').trim();
+  } catch {
+    return '';
+  }
+}
 
-  const [searchedOrderId, setSearchedOrderId] = useState<string>(
-    () => activeTrackOrder?.orderNumber || '',
-  );
-  const [searchedPhone, setSearchedPhone] = useState<string>(
-    () => activeTrackOrder?.customerPhone || '',
-  );
-  const [trackIdInput, setTrackIdInput] = useState<string>(
-    () => activeTrackOrder?.orderNumber || '',
-  );
-  const [trackPhoneInput, setTrackPhoneInput] = useState<string>(
-    () => activeTrackOrder?.customerPhone || '',
-  );
-  const [trackError, setTrackError] = useState('');
-  const [loyaltyAccount, setLoyaltyAccount] = useState<LoyaltyAccountRecord | null>(null);
+function readInitialPage(): PageRoute {
+  try {
+    const savedOrder = readSavedOrderId();
+    const savedPage = String(localStorage.getItem(ACTIVE_PAGE_KEY) || '').trim() as PageRoute;
+    const validStorefrontPages: PageRoute[] = [
+      'home',
+      'menu',
+      'about',
+      'gallery',
+      'contact',
+      'wifi',
+      'feedback',
+      'orders',
+      'rewards',
+      'cart',
+    ];
+    if (savedOrder && (savedPage === 'orders' || !savedPage)) {
+      return 'orders';
+    }
+    if (validStorefrontPages.includes(savedPage)) {
+      return savedPage;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return 'home';
+}
 
-  // Live 1-second clock driving automatic stage progression & countdown timer
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+export default function App() {
+  const [currentPage, setCurrentPage] = useState<PageRoute>(readInitialPage);
+  const [menuCategorySlug, setMenuCategorySlug] = useState<string | undefined>(undefined);
+  const [feedbackOrderPrefill, setFeedbackOrderPrefill] = useState<string | undefined>(undefined);
 
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
+  const [settings, setSettings] = useState<PublicCafeSettings>(DEFAULT_PUBLIC_SETTINGS);
+  const [categories, setCategories] = useState<FoodCategory[]>(DEFAULT_MENU_CATEGORIES);
+  const [reviews, setReviews] = useState<FeedbackEntry[]>([]);
+  const [galleryImages, setGalleryImages] = useState<GalleryImageEntry[]>(DEFAULT_GALLERY_IMAGES);
+  const [cart, setCart] = useState<CartEntry[]>(readInitialCart);
+  const [scannedTable, setScannedTable] = useState<string>(readTableFromUrlOrSession);
+
+  const [adminSession, setAdminSession] = useState<AdminSession | null>(null);
+  const [adminAuthChecking, setAdminAuthChecking] = useState(true);
+  const [adminAuthNotice, setAdminAuthNotice] = useState('');
+
+  const [thankYouOrder, setThankYouOrder] = useState<OrderRecord | null>(null);
+  const [thankYouWhatsappUrl, setThankYouWhatsappUrl] = useState<string>('');
+  const [cardModalOrder, setCardModalOrder] = useState<OrderRecord | null>(null);
+  const [activeTrackOrder, setActiveTrackOrder] = useState<OrderRecord | null>(null);
+  const [savedOrderId, setSavedOrderId] = useState<string>(readSavedOrderId);
+  const [savedOrderPhone, setSavedOrderPhone] = useState<string>(readSavedOrderPhone);
+  const [activeTrackToken, setActiveTrackToken] = useState('');
+  const [pendingEntertainment, setPendingEntertainment] = useState<EntertainmentActivity>(null);
+
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
+  const [cartToast, setCartToast] = useState<string | null>(null);
+
+  const loadStorefront = useCallback(async () => {
+    try {
+      const [settingsRes, menuRes, revRes, galRes] = await Promise.all([
+        apiRequest<PublicCafeSettings>('/api/settings/public'),
+        apiRequest<{ categories: FoodCategory[] }>('/api/menu'),
+        apiRequest<{ reviews: FeedbackEntry[] }>('/api/feedback/approved'),
+        apiRequest<{ images: GalleryImageEntry[] }>('/api/gallery'),
+      ]);
+      if (settingsRes && typeof settingsRes === 'object' && !Array.isArray(settingsRes)) {
+        setSettings((prev) => ({ ...DEFAULT_PUBLIC_SETTINGS, ...prev, ...settingsRes }));
+      }
+      if (Array.isArray(menuRes?.categories)) {
+        setCategories(menuRes.categories);
+      }
+      if (Array.isArray(revRes?.reviews)) {
+        setReviews(revRes.reviews);
+      }
+      if (Array.isArray(galRes?.images)) {
+        setGalleryImages(galRes.images);
+      }
+    } catch {
+      // Keep graceful defaults if offline or initializing
+    }
   }, []);
 
-  // Real-time Firebase Realtime Database listener on /orders (zero localStorage or local API fallback)
   useEffect(() => {
-    console.log('[Track Order] Syncing live with Firebase databaseURL:', rtdb.app.options.databaseURL);
-    const unsubscribe = subscribeToRtdbOrders(
-      (liveOrders) => {
-        setRtdbOrders(liveOrders);
-        setRtdbLoaded(true);
-      },
-      (err) => {
-        setRtdbOrders([]);
-        setRtdbLoaded(true);
-        setTrackError(err.message || 'Unable to sync with Firebase Realtime Database /orders.');
-      },
-    );
+    purgeLegacyOrderStorage();
+    void loadStorefront();
+  }, [loadStorefront]);
+
+  // Persist current storefront page so returning from WhatsApp stays on / returns to Orders / Tracking
+  useEffect(() => {
+    try {
+      if (currentPage === 'orders' || currentPage === 'home' || currentPage === 'menu' || currentPage === 'cart') {
+        localStorage.setItem(ACTIVE_PAGE_KEY, currentPage);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [currentPage]);
+
+  // When returning to tab / app from WhatsApp, if an order is active, show Orders tracking page automatically
+  useEffect(() => {
+    const onResume = () => {
+      if (document.visibilityState === 'visible') {
+        const latestOrderId = readSavedOrderId();
+        if (latestOrderId) {
+          setSavedOrderId(latestOrderId);
+          setCurrentPage((prev) => (prev === 'home' ? 'orders' : prev));
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('focus', onResume);
     return () => {
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('focus', onResume);
+    };
+  }, []);
+
+  useEffect(() => {
+    const unsubStages = subscribeToRtdbTrackingStages((stages) => {
+      setSettings((prev) => ({ ...prev, trackingStages: stages }));
+    });
+    const unsubLocation = subscribeToRtdbCafeLocation((loc) => {
+      setSettings((prev) => ({
+        ...prev,
+        cafeLatitude: loc.lat,
+        cafeLongitude: loc.lng,
+        geoRadiusMeters: loc.radius,
+      }));
+    });
+    const unsubGpsEnabled = subscribeToRtdbGpsEnabled((enabled) => {
+      setSettings((prev) => ({
+        ...prev,
+        geoCheckEnabled: enabled,
+      }));
+    });
+    return () => {
+      unsubStages();
+      unsubLocation();
+      unsubGpsEnabled();
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = subscribeToAdminAuthState((user) => {
+      if (!active) return;
+      if (!user) {
+        setAdminSession(null);
+        setAdminAuthChecking(false);
+        return;
+      }
+
+      setAdminAuthChecking(true);
+      void exchangeFirebaseUserForAdminSession(user)
+        .then((session) => {
+          if (!active) return;
+          setAdminSession(session);
+          setAdminAuthNotice('');
+        })
+        .catch(() => {
+          if (!active) return;
+          setAdminSession(null);
+          setAdminAuthNotice('Your admin session expired. Please sign in again.');
+          void signOutAdmin().catch(() => {});
+        })
+        .finally(() => {
+          if (active) {
+            setAdminAuthChecking(false);
+          }
+        });
+    });
+
+    return () => {
+      active = false;
       unsubscribe();
     };
   }, []);
 
-  // Sync searchedOrderId if user just placed an order in CartPage during this session
   useEffect(() => {
-    if (activeTrackOrder) {
-      setSearchedOrderId(activeTrackOrder.orderNumber);
-      setSearchedPhone('');
-      setTrackIdInput(activeTrackOrder.orderNumber);
-      setTrackPhoneInput(activeTrackOrder.customerPhone || '');
-      setTrackError('');
+    if (adminAuthChecking) return;
+    if (currentPage === 'admin-login' && adminSession) {
+      setCurrentPage('admin-dashboard');
+    } else if (currentPage === 'admin-dashboard' && !adminSession) {
+      setCurrentPage('admin-login');
     }
-  }, [activeTrackOrder]);
+  }, [adminAuthChecking, adminSession, currentPage]);
 
-  // Derive the tracked order strictly from live Firebase /orders snapshot
-  const trackedOrder = useMemo<OrderRecord | null>(() => {
-    if (!searchedOrderId) return null;
-    return matchOrderInList(rtdbOrders, searchedOrderId, searchedPhone || undefined);
-  }, [rtdbOrders, searchedOrderId, searchedPhone]);
-
-  // Show clear notice if an order was searched but is missing or deleted in Firebase /orders
   useEffect(() => {
-    if (!rtdbLoaded || !searchedOrderId) return;
-    if (!trackedOrder) {
-      setTrackError(
-        searchedPhone
-          ? `No live order found in Firebase matching Order ID "${searchedOrderId}" and mobile "${searchedPhone}".`
-          : `No live order found in Firebase with Order ID "${searchedOrderId}".`,
-      );
-    } else {
-      setTrackError('');
-    }
-  }, [rtdbLoaded, searchedOrderId, searchedPhone, trackedOrder]);
-
-  // Load live Firebase /loyalty/{phone} balance for the tracked order (zero localStorage or fallback)
-  useEffect(() => {
-    const cleanPhone = normalizeLoyaltyPhone(trackedOrder?.customerPhone || '');
-    if (!cleanPhone) {
-      setLoyaltyAccount(null);
-      return;
-    }
-    let active = true;
-    void getLoyaltyAccountFromRtdb(cleanPhone)
-      .then((acc) => {
-        if (active) setLoyaltyAccount(acc);
-      })
-      .catch(() => {
-        if (active) setLoyaltyAccount(null);
-      });
-    return () => {
-      active = false;
+    let closed = false;
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+    ws.onopen = () => {
+      if (closed) {
+        ws.close();
+      }
     };
-  }, [trackedOrder?.customerPhone, trackedOrder?.orderNumber]);
+    ws.onerror = () => {
+      // Ignore transient WebSocket errors
+    };
+    ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data) as { type?: string };
+        if (msg.type === 'menu:updated' || msg.type === 'settings:updated') {
+          void loadStorefront();
+        }
+      } catch {
+        // Ignore non-JSON frames
+      }
+    };
+    return () => {
+      closed = true;
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.close();
+      }
+    };
+  }, [loadStorefront]);
 
-  const handleTrackLookup = (e: FormEvent) => {
-    e.preventDefault();
-    setTrackError('');
-
-    const rawTrimmed = trackIdInput.trim().toUpperCase();
-    const orderNum = /^\d{4,}$/.test(rawTrimmed) ? `JC-${rawTrimmed}` : rawTrimmed;
-    const rawPhone = trackPhoneInput.trim();
-    const phoneDigits = rawPhone ? normalizeLoyaltyPhone(rawPhone) : '';
-
-    if (!orderNum) {
-      setTrackError('Please enter your Order ID (e.g., JC-1001).');
-      return;
+  useEffect(() => {
+    try {
+      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+    } catch {
+      // Ignore storage quota issues
     }
-    if (rawPhone && !phoneDigits) {
-      setTrackError('If entering a mobile number, please provide a valid 10-digit mobile number.');
-      return;
+  }, [cart]);
+
+  useEffect(() => {
+    const onQuota = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuota);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
+  }, []);
+
+  const navigate = (page: PageRoute, extra?: string) => {
+    if (page === 'menu') {
+      setMenuCategorySlug(extra);
+    } else if (page === 'feedback' && extra) {
+      setFeedbackOrderPrefill(extra);
+    } else if (page === 'orders') {
+      const latestId = readSavedOrderId();
+      if (latestId && !savedOrderId) {
+        setSavedOrderId(latestId);
+      }
     }
+    setCurrentPage(page);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
-    setTrackIdInput(orderNum);
-    setSearchedOrderId(orderNum);
-    setSearchedPhone(phoneDigits);
+  const handleAddToCart = (item: FoodItem, option: FoodItemOption | null, quantity: number) => {
+    const key = `${item.id}:${option?.id ?? 'base'}`;
+    const unitPrice = option ? option.price : item.price;
+    const optionLabel = option ? option.label : '';
 
-    const matched = matchOrderInList(rtdbOrders, orderNum, phoneDigits || undefined);
-    if (matched) {
-      window.setTimeout(() => {
-        orderStatusAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 60);
-    } else if (rtdbLoaded) {
-      setTrackError(
-        phoneDigits
-          ? `No live order found in Firebase matching Order ID "${orderNum}" and mobile "${phoneDigits}".`
-          : `No live order found in Firebase with Order ID "${orderNum}".`,
+    setCart((prev) => {
+      const existing = prev.find((c) => c.key === key);
+      if (existing) {
+        return prev.map((c) =>
+          c.key === key ? { ...c, quantity: Math.min(50, c.quantity + quantity) } : c,
+        );
+      }
+      return [
+        ...prev,
+        {
+          key,
+          foodItemId: item.id,
+          optionId: option?.id ?? null,
+          name: item.name,
+          optionLabel,
+          unitPrice,
+          quantity,
+          vegType: item.vegType,
+          imageUrl: item.imageUrl,
+          illustrationKey: item.illustrationKey,
+        },
+      ];
+    });
+
+    setCartToast(`Added ${item.name}${optionLabel ? ` (${optionLabel})` : ''} to cart`);
+    setTimeout(() => setCartToast(null), 2400);
+  };
+
+  const handleUpdateQty = (key: string, quantity: number) => {
+    if (quantity <= 0) {
+      setCart((prev) => prev.filter((c) => c.key !== key));
+    } else {
+      setCart((prev) =>
+        prev.map((c) => (c.key === key ? { ...c, quantity: Math.min(50, quantity) } : c)),
       );
     }
   };
 
-  const scrollToOrderStatus = () => {
-    orderStatusAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const handleRemoveCartItem = (key: string) => {
+    setCart((prev) => prev.filter((c) => c.key !== key));
   };
 
-  const tracking = useMemo(
-    () =>
-      trackedOrder
-        ? computeOrderTrackingState(trackedOrder, trackingStages, nowMs)
-        : null,
-    [trackedOrder, trackingStages, nowMs],
-  );
+  const handleOrderConfirmed = (
+    order: OrderRecord,
+    accessToken: string,
+    whatsappOrderUrl?: string,
+  ) => {
+    const upperOrderId = String(order.orderNumber || '').trim().toUpperCase();
+    const phone = String(order.customerPhone || '').trim();
+    try {
+      if (upperOrderId) localStorage.setItem(LAST_ORDER_ID_KEY, upperOrderId);
+      if (phone) localStorage.setItem(LAST_ORDER_PHONE_KEY, phone);
+      localStorage.setItem(ACTIVE_PAGE_KEY, 'orders');
+    } catch {
+      // Ignore storage errors
+    }
 
-  const tableLabel = trackedOrder ? formatTableLabel(trackedOrder.tableNumber) : '';
+    setActiveTrackOrder(order);
+    setSavedOrderId(upperOrderId);
+    setSavedOrderPhone(phone);
+    setActiveTrackToken(accessToken);
+    setPendingEntertainment(null);
+    setThankYouWhatsappUrl(whatsappOrderUrl || '');
+    setThankYouOrder(order);
+    setCurrentPage('orders');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
-  return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-10">
-      <div className="max-w-2xl">
-        <p className="text-xs font-semibold text-[#711B2B]">
-          Automatic Live Kitchen Tracker · Powered by Firebase Realtime Database
-        </p>
-        <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#292323] mt-1">
-          Track Your Order
-        </h1>
-        <p className="text-sm text-[#292323]/75 mt-1.5">
-          Watch your meal progress automatically from order confirmation to plating with a live
-          countdown timer synced strictly with Firebase.
-        </p>
-      </div>
+  const cartCount = cart.reduce((sum, entry) => sum + entry.quantity, 0);
+  const waDigits = String(settings?.whatsappNumber ?? '').replace(/\D/g, '');
+  const waFloatingUrl = waDigits
+    ? `https://wa.me/${waDigits.length === 10 ? `91${waDigits}` : waDigits}?text=${encodeURIComponent(
+        "Hello JOY'S CAFE! I would like to inquire about an order.",
+      )}`
+    : null;
 
-      {/* Order ID + Optional Mobile Number Lookup Form */}
-      <form
-        onSubmit={handleTrackLookup}
-        className="bg-white rounded-2xl border border-[#711B2B]/15 p-6 sm:p-8 space-y-5 shadow-xs"
-      >
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end">
-          <div className="sm:col-span-5">
-            <label
-              htmlFor="track-order-id"
-              className="block text-xs font-semibold text-[#292323]/80 mb-1.5"
+  const handleAdminLogout = useCallback(() => {
+    setAdminSession(null);
+    setAdminAuthNotice('');
+    void signOutAdmin().catch(() => {});
+    setCurrentPage('admin-login');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  if (currentPage === 'admin-dashboard' && adminSession) {
+    return (
+      <ErrorBoundary>
+        <AdminDashboardPage
+          session={adminSession}
+          onLogout={handleAdminLogout}
+          onStorefrontRefresh={() => void loadStorefront()}
+          onSessionUpdated={setAdminSession}
+        />
+      </ErrorBoundary>
+    );
+  }
+
+  const mapsApiKey = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined)?.trim();
+
+  const storefrontContent = (
+    <div className="min-h-screen flex flex-col bg-[#FFF5E9] text-[#292323]">
+      {gmpQuotaExceeded && (
+        <div
+          id="gmp-quota-banner"
+          className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm"
+        >
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
             >
-              Order ID *
-            </label>
-            <input
-              id="track-order-id"
-              type="text"
-              required
-              value={trackIdInput}
-              onChange={(e) => setTrackIdInput(e.target.value)}
-              placeholder="e.g., JC-1001"
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[#711B2B]/25 text-sm font-mono-num uppercase focus:outline-none focus:border-[#711B2B]"
-            />
-          </div>
-          <div className="sm:col-span-5">
-            <label
-              htmlFor="track-phone"
-              className="block text-xs font-semibold text-[#292323]/80 mb-1.5"
-            >
-              Mobile Number (Optional)
-            </label>
-            <input
-              id="track-phone"
-              type="tel"
-              value={trackPhoneInput}
-              onChange={(e) => setTrackPhoneInput(e.target.value)}
-              placeholder="Optional — 10-digit mobile number"
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[#711B2B]/25 text-sm font-mono-num focus:outline-none focus:border-[#711B2B]"
-            />
-          </div>
-          <div className="sm:col-span-2">
-            <button
-              type="submit"
-              disabled={!rtdbLoaded}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#711B2B] text-white text-sm font-semibold hover:bg-[#4B101C] disabled:opacity-60 transition-colors cursor-pointer"
-            >
-              <Search className="w-4 h-4" />
-              {!rtdbLoaded ? 'Syncing...' : 'Track'}
-            </button>
-          </div>
-        </div>
-
-        {trackError && (
-          <div className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-900">
-            {trackError}
-          </div>
-        )}
-      </form>
-
-      {/* Active Order Status Card + Personalized Thank You Card + Post-Order Entertainment */}
-      {trackedOrder && tracking ? (
-        <div className="space-y-8">
-          <div
-            ref={orderStatusAnchorRef}
-            className="scroll-mt-24 bg-white rounded-2xl border border-[#711B2B]/15 p-6 sm:p-8 space-y-6 shadow-xs"
-          >
-            {/* Header Details: Order ID, Table Number, Customer, Total Price */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 border-b border-[#292323]/10 pb-5">
-              <div>
-                <p className="text-xs text-[#292323]/60">Order ID</p>
-                <p className="font-mono-num text-xl sm:text-2xl font-bold text-[#711B2B] mt-0.5">
-                  {trackedOrder.orderNumber}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-[#292323]/60">Table / Order Type</p>
-                <p className="font-semibold text-base sm:text-lg text-[#292323] mt-0.5">
-                  {trackedOrder.orderType === 'dine_in'
-                    ? tableLabel || 'Dine-in'
-                    : trackedOrder.orderType === 'takeaway'
-                      ? 'Takeaway'
-                      : 'Delivery'}
-                </p>
-                <p className="text-[11px] text-[#292323]/60">{trackedOrder.customerName}</p>
-              </div>
-              <div>
-                <p className="text-xs text-[#292323]/60">Total Price</p>
-                <p className="font-mono-num text-xl sm:text-2xl font-bold text-[#292323] mt-0.5">
-                  ₹{trackedOrder.totalAmount}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-[#292323]/60">Payment</p>
-                <p className="text-sm font-semibold text-[#292323] mt-1">
-                  {trackedOrder.paymentMethod}
-                </p>
-                <p
-                  className={`text-xs font-semibold ${
-                    trackedOrder.paymentStatus === 'Paid'
-                      ? 'text-emerald-700'
-                      : 'text-amber-700'
-                  }`}
-                >
-                  {trackedOrder.paymentStatus}
-                </p>
-              </div>
-            </div>
-
-            {/* Automatic Live Countdown & Progress Bar */}
-            {tracking.isCancelled ? (
-              <div className="rounded-xl bg-red-50 border border-red-200 p-5 flex items-start gap-3 text-red-900">
-                <XCircle className="w-6 h-6 shrink-0 text-red-700 mt-0.5" />
-                <div>
-                  <p className="font-bold text-base">Order Cancelled</p>
-                  <p className="text-xs sm:text-sm text-red-800/90 mt-0.5">
-                    This order was cancelled. Please contact the counter if you need any assistance.
-                  </p>
-                </div>
-              </div>
-            ) : tracking.isRejected ? (
-              <div className="rounded-xl bg-rose-50 border border-rose-200 p-5 text-sm text-rose-950 space-y-1">
-                <p className="font-bold">We&apos;re sorry — your order could not be accepted.</p>
-                <p className="text-xs text-rose-900/85">
-                  Please check with our counter staff or try ordering another freshly prepared dish.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-5">
-                {/* Live Countdown Banner */}
-                <div
-                  className={`rounded-xl p-5 border flex flex-wrap items-center justify-between gap-4 ${
-                    tracking.isReady
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
-                      : 'bg-[#FFF5E9] border-[#711B2B]/20 text-[#292323]'
-                  }`}
-                >
-                  <div className="flex items-center gap-3.5">
-                    <div
-                      className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 ${
-                        tracking.isReady
-                          ? 'bg-emerald-700 text-white'
-                          : 'bg-[#711B2B] text-[#C7A36A]'
-                      }`}
-                    >
-                      {tracking.isReady ? (
-                        <CheckCircle2 className="w-6 h-6" />
-                      ) : (
-                        <ChefHat className="w-6 h-6" />
-                      )}
-                    </div>
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-wider text-[#711B2B]">
-                        Current Stage
-                      </p>
-                      <p className="font-display text-xl sm:text-2xl font-bold text-[#292323]">
-                        {tracking.stageLabel}
-                      </p>
-                      <p className="text-xs sm:text-sm font-semibold text-[#711B2B] mt-0.5 flex items-center gap-1.5">
-                        <Timer className="w-3.5 h-3.5" />
-                        {tracking.estimatedReadyLabel}
-                        {trackedOrder.delayMinutes && trackedOrder.delayMinutes > 0 ? (
-                          <span className="text-[11px] font-medium text-amber-800 ml-1">
-                            (+{trackedOrder.delayMinutes}m kitchen adjustment)
-                          </span>
-                        ) : null}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="text-left sm:text-right">
-                    <p className="text-[11px] uppercase tracking-wider text-[#292323]/60 font-semibold">
-                      {tracking.isReady ? 'Status' : 'Countdown'}
-                    </p>
-                    <p
-                      className={`font-mono-num text-2xl sm:text-3xl font-bold ${
-                        tracking.isReady ? 'text-emerald-700' : 'text-[#711B2B]'
-                      }`}
-                    >
-                      {tracking.isReady ? 'SERVED' : tracking.remainingFormatted}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Continuous Progress Bar */}
-                <div className="space-y-2">
-                  <div className="h-2.5 w-full rounded-full bg-[#711B2B]/12 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all duration-700 ${
-                        tracking.isReady ? 'bg-emerald-600' : 'bg-[#711B2B]'
-                      }`}
-                      style={{ width: `${tracking.progressPercent}%` }}
-                    />
-                  </div>
-
-                  {/* 4 Automatic Stage Steps */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
-                    {tracking.steps.map((step) => {
-                      const reached = step.index <= tracking.stageIndex;
-                      const isCurrent = step.index === tracking.stageIndex;
-                      const rangeLabel =
-                        step.endMin !== null
-                          ? `${step.startMin}–${step.endMin} mins`
-                          : `After ${step.startMin} mins`;
-                      return (
-                        <div
-                          key={step.label}
-                          className={`rounded-xl p-3 border transition-colors ${
-                            isCurrent
-                              ? 'bg-[#711B2B] text-white border-[#711B2B] shadow-xs'
-                              : reached
-                                ? 'bg-[#FFF5E9] text-[#711B2B] border-[#711B2B]/25'
-                                : 'bg-white text-[#292323]/45 border-[#292323]/10'
-                          }`}
-                        >
-                          <div className="flex items-center gap-1.5">
-                            {reached ? (
-                              <CheckCircle2
-                                className={`w-4 h-4 shrink-0 ${
-                                  isCurrent ? 'text-[#C7A36A]' : 'text-[#711B2B]'
-                                }`}
-                              />
-                            ) : (
-                              <Clock className="w-4 h-4 shrink-0 opacity-50" />
-                            )}
-                            <span className="text-xs font-bold leading-tight">{step.label}</span>
-                          </div>
-                          <p
-                            className={`text-[10px] font-mono-num mt-1.5 ${
-                              isCurrent ? 'text-[#FFF5E9]/85' : 'opacity-70'
-                            }`}
-                          >
-                            {rangeLabel}
-                          </p>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Ordered Items */}
-            <div className="pt-2">
-              <p className="text-xs font-semibold text-[#292323]/70 mb-2">Ordered Items</p>
-              <div className="divide-y divide-[#292323]/8 border-t border-b border-[#292323]/10">
-                {trackedOrder.items.map((item) => (
-                  <div
-                    key={item.id}
-                    className="py-2.5 flex items-center justify-between text-sm"
-                  >
-                    <span>
-                      {item.foodName}
-                      {item.optionLabel ? ` (${item.optionLabel})` : ''} &times;{' '}
-                      <span className="font-mono-num font-semibold">{item.quantity}</span>
-                    </span>
-                    <span className="font-mono-num font-semibold">₹{item.lineTotal}</span>
-                  </div>
-                ))}
-              </div>
-              {trackedOrder.discountAmount > 0 && (
-                <div className="flex items-center justify-between pt-2 text-xs font-semibold text-emerald-700">
-                  <span>Loyalty Discount ({trackedOrder.loyaltyPointsRedeemed || trackedOrder.discountAmount} pts)</span>
-                  <span className="font-mono-num">-₹{trackedOrder.discountAmount}</span>
-                </div>
-              )}
-              <div className="flex items-center justify-between py-2.5 text-sm font-bold text-[#292323]">
-                <span>Total Price</span>
-                <span className="font-mono-num text-base text-[#711B2B]">
-                  ₹{trackedOrder.totalAmount}
-                </span>
-              </div>
-
-              {trackedOrder.specialInstructions && (
-                <p className="mt-2 text-xs text-[#4B101C] bg-[#FFF5E9] rounded-lg px-3.5 py-2.5 border border-[#711B2B]/10">
-                  <strong>Special Instructions:</strong> {trackedOrder.specialInstructions}
-                </p>
-              )}
-
-              {trackedOrder.statusHistory && trackedOrder.statusHistory.length > 0 && (
-                <div className="mt-4 pt-3 border-t border-[#292323]/8 space-y-1.5">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#292323]/55">
-                    Order Log
-                  </p>
-                  <div className="space-y-1">
-                    {trackedOrder.statusHistory.map((h, idx) => (
-                      <div
-                        key={`${h.timestamp}-${idx}`}
-                        className="flex items-center justify-between text-xs text-[#292323]/75"
-                      >
-                        <span>
-                          <strong className="text-[#711B2B]">{h.status}</strong>
-                          {h.note ? ` — ${h.note}` : ''}
-                        </span>
-                        <span className="font-mono-num text-[11px] text-[#292323]/50">
-                          {new Date(h.timestamp).toLocaleTimeString('en-IN', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Personalized JOY'S CAFE Thank You Card CTA */}
-            {cardEnabled && (
-              <div className="rounded-xl bg-gradient-to-br from-[#4B101C] to-[#711B2B] text-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-[#C7A36A]/40">
-                <div className="space-y-1">
-                  <p className="text-xs font-bold tracking-wide text-[#C7A36A] flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    YOUR JOY&apos;S CAFE THANK YOU CARD ❤️
-                  </p>
-                  <p className="text-xs sm:text-sm text-[#FFF5E9]">
-                    Create and download your personalized Instagram Thank You Card for Order{' '}
-                    <span className="font-mono-num font-semibold">{trackedOrder.orderNumber}</span>.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onOpenCard(trackedOrder)}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#C7A36A] text-[#292323] text-xs font-bold hover:bg-[#D4B47E] transition-colors shrink-0 cursor-pointer"
-                >
-                  <Instagram className="w-4 h-4" />
-                  CREATE MY THANK YOU CARD
-                </button>
-              </div>
-            )}
-
-            {/* Footer Meta & Feedback */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => onNavigate('feedback', trackedOrder.orderNumber)}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#711B2B]/25 bg-[#FFF5E9] text-[#711B2B] text-xs font-semibold hover:bg-[#F5E6D3] transition-colors cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                Rate Your Experience
-              </button>
-              <span className="text-xs font-mono-num text-[#292323]/55">
-                Timer reference: {new Date(trackedOrder.createdAt).toLocaleTimeString('en-IN', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
-              </span>
-            </div>
-          </div>
-
-          {/* Post-Order Entertainment Hub */}
-          <PostOrderEntertainment
-            orderNumber={trackedOrder.orderNumber}
-            orderStatus={tracking.stageLabel}
-            initialActivity={initialEntertainment}
-            onBackToOrderStatus={scrollToOrderStatus}
-          />
-
-          {/* Live Loyalty Balance from Firebase /loyalty/{phone} */}
-          {loyaltyAccount && (
-            <div className="bg-[#4B101C] text-white rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <Award className="w-7 h-7 text-[#C7A36A] shrink-0" />
-                <div>
-                  <p className="text-xs text-[#C7A36A] font-semibold">
-                    JOY&apos;S CAFE Loyalty Balance ({loyaltyAccount.phone})
-                  </p>
-                  <p className="text-sm text-[#FFF5E9]/85 mt-0.5">
-                    Earn 1 Loyalty Point per ₹10 spent · Redeem 1 Point = ₹1 off at checkout.
-                  </p>
-                </div>
-              </div>
-              <div className="text-right">
-                <span className="font-mono-num text-3xl font-bold text-[#C7A36A]">
-                  {loyaltyAccount.points}
-                </span>
-                <span className="text-xs text-[#FFF5E9] ml-1.5">pts</span>
-              </div>
-            </div>
-          )}
-        </div>
-      ) : (
-        <div className="bg-white rounded-2xl border border-[#711B2B]/12 p-10 text-center space-y-3">
-          <UtensilsCrossed className="w-10 h-10 text-[#711B2B]/35 mx-auto" />
-          <h2 className="font-display text-xl font-bold text-[#292323]">
-            Have an Order ID?
-          </h2>
-          <p className="text-sm text-[#292323]/70 max-w-md mx-auto">
-            Enter your Order ID (for example <span className="font-mono-num font-semibold">JC-1001</span>)
-            above to view live automatic preparation tracking synced directly from Firebase.
-          </p>
-          <button
-            type="button"
-            onClick={() => onNavigate('menu')}
-            className="inline-flex items-center gap-2 mt-2 px-5 py-2.5 rounded-lg bg-[#711B2B] text-white text-sm font-semibold hover:bg-[#4B101C] transition-colors cursor-pointer"
-          >
-            Browse Menu &amp; Order Now
-          </button>
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
         </div>
       )}
+
+      <Navbar
+        currentPage={currentPage}
+        onNavigate={(p) => navigate(p)}
+        cartCount={cartCount}
+        cafeName={settings.cafeName}
+        logoUrl={settings.logoUrl}
+        tableLabel={formatTableLabel(scannedTable)}
+        activeOrderId={savedOrderId}
+      />
+
+      {scannedTable && currentPage !== 'admin-login' && (
+        <div className="bg-[#711B2B] text-white border-b border-[#C7A36A]/40 px-4 py-2 text-center text-xs sm:text-sm font-semibold flex items-center justify-center gap-3 flex-wrap">
+          <span>
+            Dining at{' '}
+            <span className="font-mono-num text-[#C7A36A] font-bold">
+              {formatTableLabel(scannedTable)}
+            </span>{' '}
+            · Table QR Locked for Checkout
+          </span>
+          {!(
+            typeof window !== 'undefined' &&
+            new URLSearchParams(window.location.search).get('table')
+          ) && (
+            <button
+              type="button"
+              onClick={() => {
+                setScannedTable('');
+                try {
+                  sessionStorage.removeItem(SCANNED_TABLE_STORAGE_KEY);
+                } catch {
+                  // Ignore storage restrictions
+                }
+              }}
+              className="text-[11px] underline text-[#FFF5E9]/85 hover:text-white cursor-pointer"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      )}
+
+      {settings.ordersPaused && currentPage !== 'admin-login' && (
+        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5 text-center text-xs sm:text-sm text-amber-950 font-medium">
+          {settings.pauseMessage}
+        </div>
+      )}
+
+      <main className="flex-1">
+        {currentPage === 'home' && (
+          <HomePage
+            settings={settings}
+            categories={categories}
+            reviews={reviews}
+            galleryImages={galleryImages}
+            onNavigate={navigate}
+            onAddToCart={handleAddToCart}
+          />
+        )}
+
+        {currentPage === 'menu' && (
+          <MenuPage
+            categories={categories}
+            settings={settings}
+            initialCategorySlug={menuCategorySlug}
+            onAddToCart={handleAddToCart}
+          />
+        )}
+
+        {currentPage === 'about' && <AboutPage settings={settings} onNavigate={navigate} />}
+
+        {currentPage === 'gallery' && <GalleryPage images={galleryImages} />}
+
+        {currentPage === 'contact' && <ContactPage settings={settings} />}
+
+        {currentPage === 'wifi' && <WiFiPage settings={settings} />}
+
+        {currentPage === 'feedback' && (
+          <FeedbackPage
+            settings={settings}
+            reviews={reviews}
+            initialOrderNumber={feedbackOrderPrefill}
+            onSubmitted={() => void loadStorefront()}
+          />
+        )}
+
+        {currentPage === 'orders' && (
+          <OrdersPage
+            activeTrackOrder={activeTrackOrder}
+            initialOrderId={savedOrderId}
+            initialOrderPhone={savedOrderPhone}
+            activeTrackToken={activeTrackToken}
+            trackingStages={settings.trackingStages}
+            initialEntertainment={pendingEntertainment}
+            cardEnabled={settings.instagramCard?.isEnabled ?? true}
+            onOpenCard={(ord) => setCardModalOrder(ord)}
+            onNavigate={navigate}
+          />
+        )}
+
+        {currentPage === 'rewards' && (
+          <RewardsPage settings={settings} onNavigate={(p) => navigate(p)} />
+        )}
+
+        {currentPage === 'cart' && (
+          <CartPage
+            cart={cart}
+            settings={settings}
+            scannedTable={scannedTable}
+            onUpdateQty={handleUpdateQty}
+            onRemoveItem={handleRemoveCartItem}
+            onClearCart={() => setCart([])}
+            onOrderConfirmed={handleOrderConfirmed}
+            onNavigate={(p) => navigate(p)}
+          />
+        )}
+
+        {(currentPage === 'admin-login' || (currentPage === 'admin-dashboard' && !adminSession)) && (
+          <AdminLoginPage
+            cafeName={settings.cafeName}
+            logoUrl={settings.logoUrl}
+            authChecking={adminAuthChecking}
+            authNotice={adminAuthNotice}
+            onLoginSuccess={(sess) => {
+              setAdminSession(sess);
+              setAdminAuthNotice('');
+              void loadStorefront();
+              navigate('admin-dashboard');
+            }}
+            onNavigate={(p) => navigate(p)}
+          />
+        )}
+      </main>
+
+      <Footer settings={settings} onNavigate={(p) => navigate(p)} />
+
+      {cartToast && (
+        <div className="fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-40 rounded-lg bg-[#4B101C] text-white px-4 py-2.5 text-xs sm:text-sm font-medium shadow-xl border border-[#C7A36A]/40">
+          {cartToast}
+        </div>
+      )}
+
+      {waFloatingUrl ? (
+        <a
+          href={waFloatingUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Chat on WhatsApp"
+          className="fixed bottom-5 right-5 z-40 w-12 h-12 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg flex items-center justify-center transition-transform hover:scale-105"
+        >
+          <MessageCircle className="w-6 h-6" />
+        </a>
+      ) : (
+        <button
+          type="button"
+          onClick={() => navigate('contact')}
+          aria-label="Contact JOY'S CAFE"
+          className="fixed bottom-5 right-5 z-40 w-12 h-12 rounded-full bg-[#711B2B] hover:bg-[#4B101C] text-white shadow-lg flex items-center justify-center transition-transform hover:scale-105 cursor-pointer"
+        >
+          <MessageCircle className="w-6 h-6" />
+        </button>
+      )}
+
+      {thankYouOrder && (
+        <ThankYouModal
+          order={thankYouOrder}
+          whatsappOrderUrl={thankYouWhatsappUrl}
+          cardEnabled={settings.instagramCard?.isEnabled ?? true}
+          onTrackOrder={() => {
+            setPendingEntertainment(null);
+            setThankYouOrder(null);
+            navigate('orders');
+          }}
+          onBackHome={() => {
+            setPendingEntertainment(null);
+            setThankYouOrder(null);
+            navigate('home');
+          }}
+          onCreateCard={() => {
+            const ord = thankYouOrder;
+            setPendingEntertainment(null);
+            setThankYouOrder(null);
+            navigate('orders');
+            setCardModalOrder(ord);
+          }}
+          onOpenEntertainment={(activity) => {
+            setPendingEntertainment(activity);
+            setThankYouOrder(null);
+            navigate('orders');
+          }}
+        />
+      )}
+
+      {cardModalOrder && (
+        <InstagramCardGenerator
+          order={cardModalOrder}
+          settings={settings}
+          onClose={() => setCardModalOrder(null)}
+        />
+      )}
     </div>
+  );
+
+  return (
+    <ErrorBoundary>
+      {mapsApiKey ? (
+        <APIProvider apiKey={mapsApiKey} libraries={['marker']} language="en" region="IN">
+          {storefrontContent}
+        </APIProvider>
+      ) : (
+        storefrontContent
+      )}
+    </ErrorBoundary>
   );
 }

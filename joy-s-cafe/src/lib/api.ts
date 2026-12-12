@@ -54,42 +54,190 @@ function writeLocalJson(key: string, patch: Record<string, any>): void {
   }
 }
 
-function getAllCatalogItems(): any[] {
+function stripUndefinedDeep(val: any): any {
+  if (Array.isArray(val)) return val.map(stripUndefinedDeep);
+  if (val && typeof val === 'object') {
+    const out: any = {};
+    for (const [k, v] of Object.entries(val)) {
+      if (v !== undefined) out[k] = stripUndefinedDeep(v);
+    }
+    return out;
+  }
+  return val;
+}
+
+function compressFileToDataUrl(file: File): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const rawResult = String(reader.result || '');
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 800;
+        let w = img.width;
+        let h = img.height;
+        if (w > maxDim || h > maxDim) {
+          if (w > h) {
+            h = Math.round((h * maxDim) / w);
+            w = maxDim;
+          } else {
+            w = Math.round((w * maxDim) / h);
+            h = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', 0.78));
+        } else {
+          resolve(rawResult);
+        }
+      };
+      img.onerror = () => resolve(rawResult);
+      img.src = rawResult;
+    };
+    reader.onerror = () => reject(new Error('Failed to read image file'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function buildDefaultCatalogState() {
+  const categories = DEFAULT_MENU_CATEGORIES.map((cat, idx) => ({
+    id: Number(cat.id) || idx + 1,
+    name: cat.name,
+    slug: cat.slug,
+    description: cat.description || '',
+    displayOrder: Number(cat.displayOrder) || idx + 1,
+    isActive: cat.isActive !== false,
+  }));
+
   const items: any[] = [];
   for (const cat of DEFAULT_MENU_CATEGORIES) {
     for (const item of cat.items) {
       items.push({
         ...item,
+        id: Number(item.id) || Date.now() + items.length,
+        categoryId: Number(item.categoryId || cat.id),
         categoryName: cat.name,
         categorySlug: cat.slug,
         imageUrl: item.imageUrl || (VERIFIED_DISH_PHOTOS as any)[item.slug] || '',
+        options: Array.isArray(item.options) ? item.options : [],
+        isAvailable: item.isAvailable !== false,
+        isFeatured: Boolean(item.isFeatured),
+        isRecommended: Boolean(item.isRecommended),
       });
     }
   }
-  return items;
-}
 
-function getCatalogCategories(): any[] {
-  return DEFAULT_MENU_CATEGORIES.map((cat) => ({
-    ...cat,
-    items: cat.items.map((item) => ({
-      ...item,
-      categoryName: cat.name,
-      categorySlug: cat.slug,
-      imageUrl: item.imageUrl || (VERIFIED_DISH_PHOTOS as any)[item.slug] || '',
-    })),
+  const gallery = DEFAULT_GALLERY_IMAGES.map((g, idx) => ({
+    ...g,
+    id: Number(g.id) || idx + 1,
+    createdAt: new Date().toISOString(),
   }));
+
+  return { categories, items, gallery };
 }
 
-function findCatalogItemById(rawId: string): any {
-  for (const cat of DEFAULT_MENU_CATEGORIES) {
-    for (const item of cat.items) {
-      if (String(item.id) === rawId || item.slug === rawId) {
-        return item;
-      }
+async function resolveCatalogFromRtdb(): Promise<{
+  categories: any[];
+  items: any[];
+  gallery: any[];
+}> {
+  const defaults = buildDefaultCatalogState();
+  try {
+    const snap = await get(ref(rtdb, 'catalog'));
+    if (!snap.exists() || !snap.val() || typeof snap.val() !== 'object') {
+      await set(ref(rtdb, 'catalog'), stripUndefinedDeep(defaults)).catch(() => {});
+      return defaults;
     }
+
+    const val = snap.val();
+    const rawCats = Array.isArray(val.categories)
+      ? val.categories.filter(Boolean)
+      : val.categories && typeof val.categories === 'object'
+        ? Object.values(val.categories)
+        : defaults.categories;
+
+    const rawItems = Array.isArray(val.items)
+      ? val.items.filter(Boolean)
+      : val.items && typeof val.items === 'object'
+        ? Object.values(val.items)
+        : defaults.items;
+
+    const rawGallery = Array.isArray(val.gallery)
+      ? val.gallery.filter(Boolean)
+      : val.gallery && typeof val.gallery === 'object'
+        ? Object.values(val.gallery)
+        : defaults.gallery;
+
+    const catById = new Map<number, any>();
+    for (const c of rawCats) {
+      catById.set(Number(c.id), c);
+    }
+
+    const normalizedItems = rawItems.map((it: any) => {
+      const cat = catById.get(Number(it.categoryId));
+      return {
+        ...it,
+        id: Number(it.id),
+        categoryId: Number(it.categoryId),
+        categoryName: cat?.name || it.categoryName || 'Menu',
+        categorySlug: cat?.slug || it.categorySlug || 'menu',
+        options: Array.isArray(it.options) ? it.options : [],
+        isAvailable: it.isAvailable !== false,
+      };
+    });
+
+    const categoriesWithItems = rawCats.map((cat: any) => ({
+      ...cat,
+      id: Number(cat.id),
+      isActive: cat.isActive !== false,
+      items: normalizedItems.filter((it: any) => Number(it.categoryId) === Number(cat.id)),
+    }));
+
+    return {
+      categories: categoriesWithItems,
+      items: normalizedItems,
+      gallery: rawGallery,
+    };
+  } catch {
+    const fallbackItems = defaults.items;
+    const fallbackCats = defaults.categories.map((c) => ({
+      ...c,
+      items: fallbackItems.filter((it) => Number(it.categoryId) === Number(c.id)),
+    }));
+    return {
+      categories: fallbackCats,
+      items: fallbackItems,
+      gallery: defaults.gallery,
+    };
   }
-  return null;
+}
+
+async function saveCatalogToRtdb(data: {
+  categories: any[];
+  items: any[];
+  gallery: any[];
+}) {
+  const cleanCategories = data.categories.map(({ items: _omit, ...rest }) => rest);
+  await set(
+    ref(rtdb, 'catalog'),
+    stripUndefinedDeep({
+      categories: cleanCategories,
+      items: data.items,
+      gallery: data.gallery,
+    }),
+  ).catch(() => {});
+}
+
+async function findCatalogItemById(rawId: string): Promise<any> {
+  const { items } = await resolveCatalogFromRtdb();
+  return (
+    items.find((item: any) => String(item.id) === rawId || item.slug === rawId) || null
+  );
 }
 
 async function resolveSavedWifiSettings(): Promise<any> {
@@ -101,9 +249,7 @@ async function resolveSavedWifiSettings(): Promise<any> {
       rtdbWifi = snap.val();
       writeLocalJson(LOCAL_WIFI_CACHE_KEY, rtdbWifi);
     }
-  } catch {
-    // Fallback to cached/defaults
-  }
+  } catch {}
   const merged = {
     ...DEFAULT_WIFI_SETTINGS,
     ...cached,
@@ -128,9 +274,7 @@ async function resolveSavedInstagramSettings(): Promise<any> {
       rtdbInsta = snap.val();
       writeLocalJson(LOCAL_INSTA_CACHE_KEY, rtdbInsta);
     }
-  } catch {
-    // Fallback to cached/defaults
-  }
+  } catch {}
   const base: any = DEFAULT_INSTAGRAM_CARD_SETTINGS || {};
   const merged: any = {
     ...base,
@@ -164,9 +308,7 @@ async function resolveSavedWhatsappSettings(): Promise<{
       rtdbSaved = snap.val();
       writeLocalJson(LOCAL_SETTINGS_CACHE_KEY, rtdbSaved);
     }
-  } catch {
-    // Fallback to cached/defaults if RTDB read fails
-  }
+  } catch {}
 
   const saved: any = {
     ...cached,
@@ -223,9 +365,58 @@ export async function apiRequest(
   options: any = {},
 ): Promise<any> {
   const method = String(options.method || 'GET').toUpperCase();
+  const isFormData =
+    typeof FormData !== 'undefined' && options.body instanceof FormData;
   const payload: any =
-    options.body && typeof options.body === 'object' ? options.body : {};
+    !isFormData && options.body && typeof options.body === 'object'
+      ? options.body
+      : {};
   const cleanPath = String(url || '').split('?')[0];
+
+  // 0. Image Upload (handles FormData File uploads, direct File, and JSON dataUrl)
+  if (cleanPath.includes('/upload') && method === 'POST') {
+    if (isFormData) {
+      const form = options.body as FormData;
+      const fileEntry =
+        form.get('file') ||
+        form.get('image') ||
+        form.get('photo') ||
+        Array.from(form.values()).find((v) => v instanceof File);
+
+      if (fileEntry instanceof File) {
+        const compressedDataUrl = await compressFileToDataUrl(fileEntry);
+        return {
+          imageUrl: compressedDataUrl,
+          url: compressedDataUrl,
+          fileUrl: compressedDataUrl,
+          ok: true,
+          success: true,
+        };
+      }
+    }
+
+    if (typeof File !== 'undefined' && options.body instanceof File) {
+      const compressedDataUrl = await compressFileToDataUrl(options.body);
+      return {
+        imageUrl: compressedDataUrl,
+        url: compressedDataUrl,
+        fileUrl: compressedDataUrl,
+        ok: true,
+        success: true,
+      };
+    }
+
+    const imageUrl = String(
+      payload.dataUrl || payload.imageUrl || payload.url || payload.fileUrl || '',
+    );
+    return {
+      imageUrl,
+      url: imageUrl,
+      fileUrl: imageUrl,
+      ok: true,
+      success: true,
+    };
+  }
 
   // 1. Place New Order
   if (cleanPath === '/api/orders' && method === 'POST') {
@@ -234,79 +425,81 @@ export async function apiRequest(
       String(payload.orderNumber || '').trim().toUpperCase() || generateCafeOrderId();
     const numericId = Date.now();
 
-    const items = rawItems.map((entry: any, idx: number) => {
-      const it = entry && typeof entry === 'object' ? entry : {};
-      const nestedFood =
-        it.foodItem && typeof it.foodItem === 'object'
-          ? it.foodItem
-          : it.item && typeof it.item === 'object'
-            ? it.item
+    const items = await Promise.all(
+      rawItems.map(async (entry: any, idx: number) => {
+        const it = entry && typeof entry === 'object' ? entry : {};
+        const nestedFood =
+          it.foodItem && typeof it.foodItem === 'object'
+            ? it.foodItem
+            : it.item && typeof it.item === 'object'
+              ? it.item
+              : {};
+        const nestedOpt =
+          it.selectedOption && typeof it.selectedOption === 'object'
+            ? it.selectedOption
+            : it.option && typeof it.option === 'object'
+              ? it.option
+              : {};
+
+        const rawFoodId = String(
+          it.foodItemId ?? nestedFood.id ?? it.itemId ?? it.id ?? '',
+        ).trim();
+        const catalogItem = rawFoodId ? await findCatalogItemById(rawFoodId) : null;
+
+        const quantity = Math.max(1, Number(it.quantity ?? it.qty ?? 1) || 1);
+
+        const rawOptionId = it.optionId ?? nestedOpt.id;
+        const matchedOpt: any =
+          catalogItem && rawOptionId !== undefined && rawOptionId !== null
+            ? (catalogItem.options || []).find(
+                (o: any) => String(o.id) === String(rawOptionId),
+              ) || {}
             : {};
-      const nestedOpt =
-        it.selectedOption && typeof it.selectedOption === 'object'
-          ? it.selectedOption
-          : it.option && typeof it.option === 'object'
-            ? it.option
-            : {};
 
-      const rawFoodId = String(
-        it.foodItemId ?? nestedFood.id ?? it.itemId ?? it.id ?? '',
-      ).trim();
-      const catalogItem = rawFoodId ? findCatalogItemById(rawFoodId) : null;
+        const basePrice =
+          Number(
+            it.unitPrice ??
+              it.price ??
+              nestedFood.price ??
+              catalogItem?.price ??
+              0,
+          ) || 0;
 
-      const quantity = Math.max(1, Number(it.quantity ?? it.qty ?? 1) || 1);
+        const optionPrice = Number(nestedOpt.price ?? matchedOpt.price ?? 0) || 0;
+        const optionDelta =
+          Number(nestedOpt.priceDelta ?? matchedOpt.priceDelta ?? 0) || 0;
 
-      const rawOptionId = it.optionId ?? nestedOpt.id;
-      const matchedOpt: any =
-        catalogItem && rawOptionId !== undefined && rawOptionId !== null
-          ? (catalogItem.options || []).find(
-              (o: any) => String(o.id) === String(rawOptionId),
-            ) || {}
-          : {};
+        let unitPrice = optionPrice > 0 ? optionPrice : basePrice + optionDelta;
+        const rawLineTotal = Number(it.lineTotal ?? it.total ?? 0) || 0;
+        if (unitPrice <= 0 && rawLineTotal > 0) {
+          unitPrice = rawLineTotal / quantity;
+        }
 
-      const basePrice =
-        Number(
-          it.unitPrice ??
-            it.price ??
-            nestedFood.price ??
-            catalogItem?.price ??
-            0,
-        ) || 0;
+        const foodName = String(
+          it.foodName ??
+            it.itemName ??
+            it.name ??
+            nestedFood.name ??
+            catalogItem?.name ??
+            'Menu Item',
+        ).trim();
 
-      const optionPrice = Number(nestedOpt.price ?? matchedOpt.price ?? 0) || 0;
-      const optionDelta =
-        Number(nestedOpt.priceDelta ?? matchedOpt.priceDelta ?? 0) || 0;
+        const optionLabel = String(
+          it.optionLabel ?? nestedOpt.label ?? matchedOpt.label ?? '',
+        ).trim();
 
-      let unitPrice = optionPrice > 0 ? optionPrice : basePrice + optionDelta;
-      const rawLineTotal = Number(it.lineTotal ?? it.total ?? 0) || 0;
-      if (unitPrice <= 0 && rawLineTotal > 0) {
-        unitPrice = rawLineTotal / quantity;
-      }
-
-      const foodName = String(
-        it.foodName ??
-          it.itemName ??
-          it.name ??
-          nestedFood.name ??
-          catalogItem?.name ??
-          'Menu Item',
-      ).trim();
-
-      const optionLabel = String(
-        it.optionLabel ?? nestedOpt.label ?? matchedOpt.label ?? '',
-      ).trim();
-
-      return {
-        id: Number(it.id) || idx + 1,
-        orderId: numericId,
-        foodItemId: Number(rawFoodId) || catalogItem?.id || idx + 1,
-        foodName,
-        optionLabel,
-        unitPrice,
-        quantity,
-        lineTotal: rawLineTotal > 0 ? rawLineTotal : unitPrice * quantity,
-      };
-    });
+        return {
+          id: Number(it.id) || idx + 1,
+          orderId: numericId,
+          foodItemId: Number(rawFoodId) || catalogItem?.id || idx + 1,
+          foodName,
+          optionLabel,
+          unitPrice,
+          quantity,
+          lineTotal: rawLineTotal > 0 ? rawLineTotal : unitPrice * quantity,
+        };
+      }),
+    );
 
     const computedSubtotal = items.reduce(
       (sum: number, i: any) => sum + i.lineTotal,
@@ -665,38 +858,205 @@ export async function apiRequest(
   }
 
   // 9. Admin / Public Menu, Categories, Gallery, Customers & Dashboard Data
-  const categories = getCatalogCategories();
-  const items = getAllCatalogItems();
-  const gallery = DEFAULT_GALLERY_IMAGES.map((g) => ({
-    ...g,
-    createdAt: new Date().toISOString(),
-  }));
+  const catalog = await resolveCatalogFromRtdb();
   const { fullSettings } = await resolveSavedWhatsappSettings();
   const wifi = await resolveSavedWifiSettings();
   const instagramCard = await resolveSavedInstagramSettings();
 
   if (cleanPath.includes('/categories')) {
-    return {
-      categories,
-      category: { id: Date.now(), ...payload },
-      success: true,
-    };
+    const catIdMatch = cleanPath.match(/\/categories\/([^/]+)$/);
+    const targetId = catIdMatch ? Number(decodeURIComponent(catIdMatch[1])) : null;
+
+    if (method === 'POST') {
+      const newCat = {
+        id: Date.now(),
+        name: String(payload.name || 'New Category').trim(),
+        slug:
+          String(payload.slug || payload.name || 'category')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-') || `cat-${Date.now()}`,
+        description: String(payload.description || ''),
+        displayOrder: Number(payload.displayOrder) || catalog.categories.length + 1,
+        isActive: payload.isActive !== false,
+      };
+      const nextCategories = [...catalog.categories, newCat];
+      await saveCatalogToRtdb({
+        categories: nextCategories,
+        items: catalog.items,
+        gallery: catalog.gallery,
+      });
+      const updated = await resolveCatalogFromRtdb();
+      return { categories: updated.categories, category: newCat, ok: true, success: true };
+    }
+
+    if ((method === 'PUT' || method === 'PATCH') && targetId) {
+      const nextCategories = catalog.categories.map((c: any) =>
+        Number(c.id) === targetId ? { ...c, ...payload, id: targetId } : c,
+      );
+      await saveCatalogToRtdb({
+        categories: nextCategories,
+        items: catalog.items,
+        gallery: catalog.gallery,
+      });
+      const updated = await resolveCatalogFromRtdb();
+      return { categories: updated.categories, ok: true, success: true };
+    }
+
+    if (method === 'DELETE' && targetId) {
+      const nextCategories = catalog.categories.filter((c: any) => Number(c.id) !== targetId);
+      const nextItems = catalog.items.filter((it: any) => Number(it.categoryId) !== targetId);
+      await saveCatalogToRtdb({
+        categories: nextCategories,
+        items: nextItems,
+        gallery: catalog.gallery,
+      });
+      const updated = await resolveCatalogFromRtdb();
+      return { categories: updated.categories, items: updated.items, ok: true, success: true };
+    }
+
+    return { categories: catalog.categories, ok: true, success: true };
   }
 
   if (cleanPath.includes('/items') || cleanPath.includes('/menu')) {
+    const itemIdMatch = cleanPath.match(/\/(?:items|menu)\/([^/]+)$/);
+    const targetId = itemIdMatch ? Number(decodeURIComponent(itemIdMatch[1])) : null;
+
+    if (method === 'POST') {
+      const catId = Number(payload.categoryId) || Number(catalog.categories[0]?.id) || 1;
+      const matchedCat = catalog.categories.find((c: any) => Number(c.id) === catId);
+      const newItem = {
+        ...payload,
+        id: Date.now(),
+        categoryId: catId,
+        categoryName: matchedCat?.name || 'Menu',
+        categorySlug: matchedCat?.slug || 'menu',
+        name: String(payload.name || 'New Dish').trim(),
+        slug:
+          String(payload.slug || payload.name || 'dish')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-') + `-${Date.now().toString(36)}`,
+        description: String(payload.description || ''),
+        price: Number(payload.price) || 0,
+        vegType: payload.vegType || 'veg',
+        imageUrl: String(payload.imageUrl || ''),
+        illustrationKey: String(payload.illustrationKey || ''),
+        isAvailable: payload.isAvailable !== false,
+        isFeatured: Boolean(payload.isFeatured),
+        isRecommended: Boolean(payload.isRecommended),
+        options: Array.isArray(payload.options)
+          ? payload.options.map((o: any, i: number) => ({
+              ...o,
+              id: Number(o.id) || Date.now() + i + 1,
+              price: Number(o.price ?? o.priceDelta) || 0,
+              priceDelta: Number(o.priceDelta ?? o.price) || 0,
+            }))
+          : [],
+      };
+      const nextItems = [...catalog.items, newItem];
+      await saveCatalogToRtdb({
+        categories: catalog.categories,
+        items: nextItems,
+        gallery: catalog.gallery,
+      });
+      const updated = await resolveCatalogFromRtdb();
+      return {
+        categories: updated.categories,
+        items: updated.items,
+        item: newItem,
+        ok: true,
+        success: true,
+      };
+    }
+
+    if ((method === 'PUT' || method === 'PATCH') && targetId) {
+      const nextItems = catalog.items.map((it: any) => {
+        if (Number(it.id) !== targetId) return it;
+        const nextCatId = Number(payload.categoryId ?? it.categoryId);
+        const matchedCat = catalog.categories.find((c: any) => Number(c.id) === nextCatId);
+        return {
+          ...it,
+          ...payload,
+          id: targetId,
+          categoryId: nextCatId,
+          categoryName: matchedCat?.name || it.categoryName,
+          categorySlug: matchedCat?.slug || it.categorySlug,
+          price: payload.price !== undefined ? Number(payload.price) : it.price,
+          options: Array.isArray(payload.options) ? payload.options : it.options || [],
+        };
+      });
+      await saveCatalogToRtdb({
+        categories: catalog.categories,
+        items: nextItems,
+        gallery: catalog.gallery,
+      });
+      const updated = await resolveCatalogFromRtdb();
+      return {
+        categories: updated.categories,
+        items: updated.items,
+        ok: true,
+        success: true,
+      };
+    }
+
+    if (method === 'DELETE' && targetId) {
+      const nextItems = catalog.items.filter((it: any) => Number(it.id) !== targetId);
+      await saveCatalogToRtdb({
+        categories: catalog.categories,
+        items: nextItems,
+        gallery: catalog.gallery,
+      });
+      const updated = await resolveCatalogFromRtdb();
+      return {
+        categories: updated.categories,
+        items: updated.items,
+        ok: true,
+        success: true,
+      };
+    }
+
     return {
-      categories,
-      items,
-      item: { id: Date.now(), options: [], ...payload },
+      categories: catalog.categories,
+      items: catalog.items,
+      ok: true,
       success: true,
     };
   }
 
   if (cleanPath.includes('/gallery')) {
+    const galIdMatch = cleanPath.match(/\/gallery\/([^/]+)$/);
+    const targetId = galIdMatch ? Number(decodeURIComponent(galIdMatch[1])) : null;
+
+    if (method === 'POST') {
+      const newImg = {
+        id: Date.now(),
+        title: String(payload.title || 'Cafe Photo'),
+        caption: String(payload.caption || ''),
+        imageUrl: String(payload.imageUrl || ''),
+        createdAt: new Date().toISOString(),
+      };
+      const nextGallery = [newImg, ...catalog.gallery];
+      await saveCatalogToRtdb({
+        categories: catalog.categories,
+        items: catalog.items,
+        gallery: nextGallery,
+      });
+      return { gallery: nextGallery, images: nextGallery, image: newImg, ok: true, success: true };
+    }
+
+    if (method === 'DELETE' && targetId) {
+      const nextGallery = catalog.gallery.filter((g: any) => Number(g.id) !== targetId);
+      await saveCatalogToRtdb({
+        categories: catalog.categories,
+        items: catalog.items,
+        gallery: nextGallery,
+      });
+      return { gallery: nextGallery, images: nextGallery, ok: true, success: true };
+    }
+
     return {
-      gallery,
-      images: gallery,
-      image: { id: Date.now(), ...payload },
+      gallery: catalog.gallery,
+      images: catalog.gallery,
+      ok: true,
       success: true,
     };
   }
@@ -704,9 +1064,9 @@ export async function apiRequest(
   return {
     success: true,
     ok: true,
-    categories,
-    items,
-    gallery,
+    categories: catalog.categories,
+    items: catalog.items,
+    gallery: catalog.gallery,
     orders: [],
     customers: [],
     feedback: [],

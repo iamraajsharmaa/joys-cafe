@@ -21,6 +21,7 @@ import {
 } from './firebaseRtdb';
 
 const LOCAL_SETTINGS_CACHE_KEY = 'joys_cafe_saved_settings_v1';
+const LOCAL_WIFI_CACHE_KEY = 'joys_cafe_saved_wifi_v1';
 
 export class ApiError extends Error {
   status: number;
@@ -32,9 +33,9 @@ export class ApiError extends Error {
   }
 }
 
-function readLocalCachedSettings(): Record<string, any> {
+function readLocalJson(key: string): Record<string, any> {
   try {
-    const raw = localStorage.getItem(LOCAL_SETTINGS_CACHE_KEY);
+    const raw = localStorage.getItem(key);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === 'object' ? parsed : {};
@@ -43,10 +44,10 @@ function readLocalCachedSettings(): Record<string, any> {
   }
 }
 
-function writeLocalCachedSettings(patch: Record<string, any>): void {
+function writeLocalJson(key: string, patch: Record<string, any>): void {
   try {
-    const prev = readLocalCachedSettings();
-    localStorage.setItem(LOCAL_SETTINGS_CACHE_KEY, JSON.stringify({ ...prev, ...patch }));
+    const prev = readLocalJson(key);
+    localStorage.setItem(key, JSON.stringify({ ...prev, ...patch }));
   } catch {
     // Ignore storage restrictions
   }
@@ -90,18 +91,37 @@ function findCatalogItemById(rawId: string): any {
   return null;
 }
 
+async function resolveSavedWifiSettings(): Promise<any> {
+  const cached = readLocalJson(LOCAL_WIFI_CACHE_KEY);
+  let rtdbWifi: any = {};
+  try {
+    const snap = await get(ref(rtdb, 'settings/wifi'));
+    if (snap.exists() && snap.val() && typeof snap.val() === 'object') {
+      rtdbWifi = snap.val();
+      writeLocalJson(LOCAL_WIFI_CACHE_KEY, rtdbWifi);
+    }
+  } catch {
+    // Fallback to cached/defaults
+  }
+  return {
+    ...DEFAULT_WIFI_SETTINGS,
+    ...cached,
+    ...rtdbWifi,
+  };
+}
+
 async function resolveSavedWhatsappSettings(): Promise<{
   cafeName: string;
   ownerWhatsapp: string;
   fullSettings: any;
 }> {
-  const cached = readLocalCachedSettings();
+  const cached = readLocalJson(LOCAL_SETTINGS_CACHE_KEY);
   let rtdbSaved: any = {};
   try {
     const snap = await get(ref(rtdb, 'settings'));
     if (snap.exists() && snap.val() && typeof snap.val() === 'object') {
       rtdbSaved = snap.val();
-      writeLocalCachedSettings(rtdbSaved);
+      writeLocalJson(LOCAL_SETTINGS_CACHE_KEY, rtdbSaved);
     }
   } catch {
     // Fallback to cached/defaults if RTDB read fails
@@ -129,10 +149,12 @@ async function resolveSavedWhatsappSettings(): Promise<{
   const localDigits = rawNum || '8376990095';
   const ownerWhatsapp = `${rawCc}${localDigits}`;
   const formattedDisplay = `+${rawCc} ${localDigits}`;
+  const wifi = await resolveSavedWifiSettings();
 
   const fullSettings = {
     ...DEFAULT_PUBLIC_SETTINGS,
     ...saved,
+    wifi,
     whatsappNumber: formattedDisplay,
     waOwnerCountryCode: `+${rawCc}`,
     waOwnerNumber: localDigits,
@@ -156,7 +178,7 @@ export async function apiRequest(
     options.body && typeof options.body === 'object' ? options.body : {};
   const cleanPath = String(url || '').split('?')[0];
 
-  // 1. Place New Order -> Resolve item names & prices + Read dynamic WhatsApp number from RTDB
+  // 1. Place New Order
   if (cleanPath === '/api/orders' && method === 'POST') {
     const rawItems = Array.isArray(payload.items) ? payload.items : [];
     const orderNumber =
@@ -412,6 +434,32 @@ export async function apiRequest(
     return { feedback, items: feedback, success: true };
   }
 
+  // 6b. Wi-Fi Settings Save & Load (/api/admin/wifi or /api/wifi)
+  if (cleanPath.includes('/wifi')) {
+    if (method === 'POST' || method === 'PUT' || method === 'PATCH') {
+      const wifiPatch = {
+        ...DEFAULT_WIFI_SETTINGS,
+        ...readLocalJson(LOCAL_WIFI_CACHE_KEY),
+        ...payload,
+        updatedAt: new Date().toISOString(),
+      };
+      writeLocalJson(LOCAL_WIFI_CACHE_KEY, wifiPatch);
+      await set(ref(rtdb, 'settings/wifi'), wifiPatch).catch(() => {});
+      return {
+        ok: true,
+        success: true,
+        wifi: wifiPatch,
+        message: 'Wi-Fi settings saved and published to customer website!',
+      };
+    }
+    const wifi = await resolveSavedWifiSettings();
+    return {
+      ok: true,
+      success: true,
+      wifi,
+    };
+  }
+
   // 7. Save / Update Settings (WhatsApp number, Tracking, Geofence)
   if (
     (cleanPath.includes('/settings') || cleanPath.includes('/whatsapp')) &&
@@ -447,12 +495,10 @@ export async function apiRequest(
       settingsPatch.whatsappNumber = `+${rawCc} ${rawPhone}`;
     }
 
-    // Save locally immediately so tab switches never revert
-    writeLocalCachedSettings(settingsPatch);
+    writeLocalJson(LOCAL_SETTINGS_CACHE_KEY, settingsPatch);
 
-    // Save to Firebase RTDB /settings
     await update(ref(rtdb, 'settings'), settingsPatch).catch(async () => {
-      const existing = readLocalCachedSettings();
+      const existing = readLocalJson(LOCAL_SETTINGS_CACHE_KEY);
       await set(ref(rtdb, 'settings'), { ...existing, ...settingsPatch }).catch(() => {});
     });
 
@@ -510,6 +556,7 @@ export async function apiRequest(
     createdAt: new Date().toISOString(),
   }));
   const { fullSettings } = await resolveSavedWhatsappSettings();
+  const wifi = await resolveSavedWifiSettings();
 
   if (cleanPath.includes('/categories')) {
     return {
@@ -550,7 +597,7 @@ export async function apiRequest(
     notificationLogs: [],
     loyaltyTransactions: [],
     settings: fullSettings,
-    wifi: { ...DEFAULT_WIFI_SETTINGS },
+    wifi,
     instagramCard: { ...DEFAULT_INSTAGRAM_CARD_SETTINGS },
   };
 }

@@ -15,9 +15,7 @@ import {
   getLoyaltyAccountFromRtdb,
   matchOrderInList,
   normalizeLoyaltyPhone,
-  rtdb,
   subscribeToRtdbOrders,
-  updateOrderInRtdb,
   type LoyaltyAccountRecord,
 } from '../lib/firebaseRtdb';
 import {
@@ -92,8 +90,6 @@ export function OrdersPage({
   const [trackIdInput, setTrackIdInput] = useState<string>(persistedOrderId);
   const [trackPhoneInput, setTrackPhoneInput] = useState<string>(persistedPhone);
   const [trackError, setTrackError] = useState('');
-  const [cancellingOrder, setCancellingOrder] = useState(false);
-  const [cancelNotice, setCancelNotice] = useState('');
   const [loyaltyAccount, setLoyaltyAccount] = useState<LoyaltyAccountRecord | null>(null);
 
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -179,7 +175,6 @@ export function OrdersPage({
   const handleTrackLookup = (e: FormEvent) => {
     e.preventDefault();
     setTrackError('');
-    setCancelNotice('');
 
     const rawTrimmed = trackIdInput.trim().toUpperCase();
     const orderNum = /^\d{4,}$/.test(rawTrimmed) ? `JC-${rawTrimmed}` : rawTrimmed;
@@ -216,37 +211,6 @@ export function OrdersPage({
           ? `No live order found in Firebase matching Order ID "${orderNum}" and mobile "${phoneDigits}".`
           : `No live order found in Firebase with Order ID "${orderNum}".`,
       );
-    }
-  };
-
-  const handleCustomerCancelOrder = async () => {
-    if (!trackedOrder || cancellingOrder) return;
-    setCancellingOrder(true);
-    setCancelNotice('');
-    try {
-      const nowIso = new Date().toISOString();
-      const updatedOrder: OrderRecord = {
-        ...trackedOrder,
-        orderStatus: 'Cancelled',
-        updatedAt: nowIso,
-        statusHistory: [
-          ...(Array.isArray(trackedOrder.statusHistory) ? trackedOrder.statusHistory : []),
-          {
-            status: 'Cancelled',
-            changedBy: 'Customer',
-            note: 'Cancelled by customer on Track Order page',
-            timestamp: nowIso,
-          },
-        ],
-      };
-      await updateOrderInRtdb(updatedOrder);
-      setCancelNotice(`Order ${trackedOrder.orderNumber} has been cancelled.`);
-    } catch (err) {
-      setCancelNotice(
-        err instanceof Error ? err.message : 'Unable to cancel order right now. Please try again.',
-      );
-    } finally {
-      setCancellingOrder(false);
     }
   };
 
@@ -326,12 +290,6 @@ export function OrdersPage({
               </div>
             </div>
 
-            {cancelNotice && (
-              <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-sm text-amber-950 font-medium">
-                {cancelNotice}
-              </div>
-            )}
-
             {tracking.isCancelled ? (
               <div className="rounded-xl bg-red-50 border border-red-200 p-5 flex items-start gap-3 text-red-900">
                 <XCircle className="w-6 h-6 shrink-0 text-red-700 mt-0.5" />
@@ -391,31 +349,17 @@ export function OrdersPage({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-4">
-                    <div className="text-left sm:text-right">
-                      <p className="text-[11px] uppercase tracking-wider text-[#292323]/60 font-semibold">
-                        {tracking.isReady ? 'Status' : 'Countdown'}
-                      </p>
-                      <p
-                        className={`font-mono-num text-2xl sm:text-3xl font-bold ${
-                          tracking.isReady ? 'text-emerald-700' : 'text-[#711B2B]'
-                        }`}
-                      >
-                        {tracking.isReady ? 'SERVED' : tracking.remainingFormatted}
-                      </p>
-                    </div>
-
-                    {!tracking.isReady && (
-                      <button
-                        type="button"
-                        disabled={cancellingOrder}
-                        onClick={() => void handleCustomerCancelOrder()}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-red-700 hover:bg-red-800 disabled:opacity-60 text-white text-xs font-bold cursor-pointer"
-                      >
-                        <XCircle className="w-4 h-4" />
-                        {cancellingOrder ? 'Cancelling...' : 'Cancel Order'}
-                      </button>
-                    )}
+                  <div className="text-left sm:text-right">
+                    <p className="text-[11px] uppercase tracking-wider text-[#292323]/60 font-semibold">
+                      {tracking.isReady ? 'Status' : 'Countdown'}
+                    </p>
+                    <p
+                      className={`font-mono-num text-2xl sm:text-3xl font-bold ${
+                        tracking.isReady ? 'text-emerald-700' : 'text-[#711B2B]'
+                      }`}
+                    >
+                      {tracking.isReady ? 'SERVED' : tracking.remainingFormatted}
+                    </p>
                   </div>
                 </div>
 

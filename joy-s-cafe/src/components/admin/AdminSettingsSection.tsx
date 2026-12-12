@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -16,7 +16,6 @@ import {
   ShieldCheck,
   Timer,
   Trash2,
-  Upload,
 } from 'lucide-react';
 import { get, ref, update } from 'firebase/database';
 import { apiRequest } from '../../lib/api';
@@ -408,32 +407,6 @@ export function AdminSettingsSection({
     }
   };
 
-  const handleUploadSettingImage = async (
-    e: ChangeEvent<HTMLInputElement>,
-    field: 'heroImageUrl' | 'aboutImageUrl' | 'logoUrl',
-  ) => {
-    const file = e.target.files?.[0];
-    if (!file || !settings) return;
-    const reader = new FileReader();
-    reader.onload = async () => {
-      try {
-        const res = await apiRequest<{ imageUrl: string }>('/api/admin/upload', {
-          method: 'POST',
-          token,
-          body: { filename: file.name, dataUrl: reader.result },
-        });
-        setSettings({ ...settings, [field]: res.imageUrl });
-        setFeedback({ type: 'ok', text: 'Image uploaded. Click Save Changes to publish.' });
-      } catch (err) {
-        setFeedback({
-          type: 'err',
-          text: err instanceof Error ? err.message : 'Upload failed.',
-        });
-      }
-    };
-    reader.readAsDataURL(file);
-  };
-
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
     if (!settings) return;
@@ -471,9 +444,6 @@ export function AdminSettingsSection({
         waOwnerDisplay: waNorm.waOwnerDisplay,
         waOwnerE164: waNorm.waOwnerE164,
         whatsappNumber: waNorm.whatsappNumber,
-        cafeName: payload.cafeName,
-        ordersPaused: Boolean(payload.ordersPaused),
-        pauseMessage: payload.pauseMessage || '',
         updatedAt: new Date().toISOString(),
       });
 
@@ -581,7 +551,7 @@ export function AdminSettingsSection({
         </h2>
         <p className="text-xs text-[#292323]/65">
           {tab === 'cafe'
-            ? 'Configure cafe timings, contact channels, ordering modes, sound alerts, and pause switches.'
+            ? 'Configure GPS geofencing, table QR, and automatic live order tracking stages.'
             : tab === 'whatsapp'
               ? 'Manage the Admin WhatsApp Number that receives pre-filled customer order messages via direct WhatsApp links — no Meta Cloud API required.'
               : 'Set points earned per ₹100 paid and configure redeemable rewards.'}
@@ -999,196 +969,6 @@ export function AdminSettingsSection({
                 </div>
               );
             })()}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold mb-1">Cafe Brand Name</label>
-                <input
-                  type="text"
-                  required
-                  value={settings.cafeName}
-                  onChange={(e) => setSettings({ ...settings, cafeName: e.target.value })}
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#711B2B]/20 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Cafe Logo URL / Upload</label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={settings.logoUrl}
-                    onChange={(e) => setSettings({ ...settings, logoUrl: e.target.value })}
-                    placeholder="Optional logo URL"
-                    className="flex-1 px-3 py-2 rounded-lg border border-[#711B2B]/20 text-xs"
-                  />
-                  <label className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-[#FFF5E9] border border-[#711B2B]/20 text-xs font-semibold text-[#711B2B] cursor-pointer">
-                    <Upload className="w-3.5 h-3.5" />
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      onChange={(e) => void handleUploadSettingImage(e, 'logoUrl')}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Contact Phone Number</label>
-                <input
-                  type="tel"
-                  value={settings.contactNumber}
-                  onChange={(e) => setSettings({ ...settings, contactNumber: e.target.value })}
-                  placeholder="e.g., +91 98XXXXXXXX"
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#711B2B]/20 text-sm font-mono-num"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Public WhatsApp Number</label>
-                <input
-                  type="tel"
-                  value={settings.whatsappNumber}
-                  onChange={(e) => setSettings({ ...settings, whatsappNumber: e.target.value })}
-                  placeholder="9198XXXXXXXX (for customer chat button)"
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#711B2B]/20 text-sm font-mono-num"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Opening Hours</label>
-                <input
-                  type="text"
-                  value={settings.openingHours}
-                  onChange={(e) => setSettings({ ...settings, openingHours: e.target.value })}
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#711B2B]/20 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Snack&apos;s &amp; More Timings</label>
-                <input
-                  type="text"
-                  value={settings.snacksTiming}
-                  onChange={(e) => setSettings({ ...settings, snacksTiming: e.target.value })}
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#711B2B]/20 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Cafe Street Address</label>
-                <input
-                  type="text"
-                  value={settings.address}
-                  onChange={(e) => setSettings({ ...settings, address: e.target.value })}
-                  placeholder="Optional street address"
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#711B2B]/20 text-sm"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-[#292323]/10">
-              <div>
-                <label className="block text-xs font-semibold mb-1">Hero Banner Photo URL</label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={settings.heroImageUrl}
-                    onChange={(e) => setSettings({ ...settings, heroImageUrl: e.target.value })}
-                    className="flex-1 px-3 py-2 rounded-lg border border-[#711B2B]/20 text-xs"
-                  />
-                  <label className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-[#FFF5E9] border border-[#711B2B]/20 text-xs font-semibold text-[#711B2B] cursor-pointer">
-                    <Upload className="w-3.5 h-3.5" />
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      onChange={(e) => void handleUploadSettingImage(e, 'heroImageUrl')}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">About Page Photo URL</label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={settings.aboutImageUrl}
-                    onChange={(e) => setSettings({ ...settings, aboutImageUrl: e.target.value })}
-                    className="flex-1 px-3 py-2 rounded-lg border border-[#711B2B]/20 text-xs"
-                  />
-                  <label className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-[#FFF5E9] border border-[#711B2B]/20 text-xs font-semibold text-[#711B2B] cursor-pointer">
-                    <Upload className="w-3.5 h-3.5" />
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      onChange={(e) => void handleUploadSettingImage(e, 'aboutImageUrl')}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-2 border-t border-[#292323]/10 text-sm">
-              <label className="flex items-center gap-2.5">
-                <input
-                  type="checkbox"
-                  checked={settings.dineInEnabled}
-                  onChange={(e) => setSettings({ ...settings, dineInEnabled: e.target.checked })}
-                />
-                <span>Enable Dine-In (Table Number)</span>
-              </label>
-              <label className="flex items-center gap-2.5">
-                <input
-                  type="checkbox"
-                  checked={settings.takeawayEnabled}
-                  onChange={(e) => setSettings({ ...settings, takeawayEnabled: e.target.checked })}
-                />
-                <span>Enable Takeaway</span>
-              </label>
-              <label className="flex items-center gap-2.5">
-                <input
-                  type="checkbox"
-                  checked={settings.deliveryEnabled}
-                  onChange={(e) => setSettings({ ...settings, deliveryEnabled: e.target.checked })}
-                />
-                <span>Enable Home Delivery</span>
-              </label>
-              <label className="flex items-center gap-2.5">
-                <input
-                  type="checkbox"
-                  checked={settings.guestCheckoutEnabled}
-                  onChange={(e) =>
-                    setSettings({ ...settings, guestCheckoutEnabled: e.target.checked })
-                  }
-                />
-                <span>Allow Guest Ordering</span>
-              </label>
-              <label className="flex items-center gap-2.5">
-                <input
-                  type="checkbox"
-                  checked={settings.soundAlertsEnabled}
-                  onChange={(e) =>
-                    setSettings({ ...settings, soundAlertsEnabled: e.target.checked })
-                  }
-                />
-                <span>Play New Order Sound Chime</span>
-              </label>
-            </div>
-
-            <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 space-y-3">
-              <label className="flex items-center gap-2.5 font-semibold text-sm text-amber-950">
-                <input
-                  type="checkbox"
-                  checked={settings.ordersPaused}
-                  onChange={(e) => setSettings({ ...settings, ordersPaused: e.target.checked })}
-                />
-                <span>Temporarily Pause New Online Orders</span>
-              </label>
-              <input
-                type="text"
-                value={settings.pauseMessage}
-                onChange={(e) => setSettings({ ...settings, pauseMessage: e.target.value })}
-                placeholder="Message displayed when orders are paused..."
-                className="w-full px-3 py-2 rounded-lg border border-amber-300 bg-white text-xs"
-              />
-            </div>
 
             {onOpenWhatsappTab && (
               <div className="rounded-xl border border-[#711B2B]/15 bg-[#FFF5E9]/70 p-4 flex flex-wrap items-center justify-between gap-3">

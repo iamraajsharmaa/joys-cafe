@@ -36,7 +36,7 @@ export const DEFAULT_LOYALTY_REWARDS: LoyaltyReward[] = [
 
 export const DEFAULT_WIFI_SETTINGS: PublicWifiInfo = {
   isEnabled: true,
-  ssid: 'RAJ FOOD Guest Wi-Fi',
+  ssid: "Joy's Cafe Guest Wi-Fi",
   password: '',
   securityType: 'WPA',
   qrVersion: 1,
@@ -44,7 +44,7 @@ export const DEFAULT_WIFI_SETTINGS: PublicWifiInfo = {
 
 export const DEFAULT_INSTAGRAM_CARD_SETTINGS: PublicInstagramCardSettings = {
   isEnabled: true,
-  instagramUsername: '@rajfood',
+  instagramUsername: '@joyscafe',
   tagline: 'Good Food. Great Moments.',
   thankYouMessage:
     'Every meal is special because of people like you. Your next happy meal awaits!',
@@ -68,7 +68,7 @@ export const CANONICAL_GOOGLE_MAPS_STORAGE_URL =
   'https://www.google.com/maps/place/Joy%27s+Cafe/@28.5406295,77.1660587,15z/data=!3m6!1s0x390d1d0175a1c903:0xa6b8e4c1fa190772!8m2!3d28.5406295!4d77.1851131!16s%2Fg%2F11n43rnlqy';
 
 export const DEFAULT_PUBLIC_SETTINGS: PublicCafeSettings = {
-  cafeName: 'RAJ FOOD',
+  cafeName: "Joy's Cafe",
   logoUrl: '',
   heroImageUrl: '/src/assets/images/hero_joys_cafe_1796896818326.jpg',
   aboutImageUrl: '/src/assets/images/cafe_interior_atmosphere_1796896821515.jpg',
@@ -172,7 +172,7 @@ export const DEFAULT_GALLERY_IMAGES: GalleryImageEntry[] = [
   },
   {
     id: 8,
-    title: 'Signature Table Spread at RAJ FOOD',
+    title: "Signature Table Spread at Joy's Cafe",
     category: 'Cafe Interior',
     imageUrl: '/src/assets/images/hero_joys_cafe_1796896818326.jpg',
     caption: 'Good food and great moments shared around the table.',

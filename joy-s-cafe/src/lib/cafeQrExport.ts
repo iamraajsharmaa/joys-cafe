@@ -1,7 +1,7 @@
 import QRCode from 'qrcode';
 
-export const DEFAULT_BRAND_NAME = 'RAJ FOOD';
-export const DEFAULT_SITE_URL = 'https://raj-food.pages.dev';
+export const DEFAULT_BRAND_NAME = "Joy's Cafe";
+export const DEFAULT_SITE_URL = 'https://joys-cafe.pages.dev';
 
 export function getUniversalCafeUrl(customUrl?: string): string {
   const trimmed = customUrl?.trim();
@@ -151,7 +151,7 @@ export async function downloadUniversalCafeQrPng(
   const dataUrl = canvas.toDataURL('image/png');
   const link = document.createElement('a');
   link.href = dataUrl;
-  link.download = 'raj-food-universal-qr.png';
+  link.download = 'joys-cafe-universal-qr.png';
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

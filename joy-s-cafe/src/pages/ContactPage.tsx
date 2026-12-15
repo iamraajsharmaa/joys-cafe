@@ -1,6 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { onValue, ref } from 'firebase/database';
 import { Clock, MapPin, MessageCircle, Navigation, Phone, Send } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import { rtdb } from '../lib/firebaseRtdb';
 import type { PublicCafeSettings } from '../types';
 import { CafeMap } from '../components/CafeMap';
 
@@ -63,14 +65,48 @@ export function ContactPage({ settings }: ContactPageProps) {
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+  const [rtdbSettings, setRtdbSettings] = useState<Record<string, unknown>>({});
 
-  const cafeName = toSafeText(settings?.cafeName, "Joy's Cafe");
-  const openingHours = toSafeText(settings?.openingHours, 'Open Daily');
-  const snacksTiming = toSafeText(settings?.snacksTiming, 'Available throughout the day');
-  const addressText = toSafeText(settings?.address, 'Located via Google Maps pin');
-  const contactNumber = toSafeText(settings?.contactNumber, '');
-  const whatsappNumber = toSafeText(settings?.whatsappNumber, '');
-  const googleMapsUrl = toSafeText(settings?.googleMapsUrl, 'https://maps.google.com');
+  useEffect(() => {
+    const settingsRef = ref(rtdb, 'settings');
+    return onValue(
+      settingsRef,
+      (snapshot) => {
+        if (!snapshot.exists()) return;
+        const val = snapshot.val();
+        if (val && typeof val === 'object' && !Array.isArray(val)) {
+          setRtdbSettings(val as Record<string, unknown>);
+        }
+      },
+      () => {},
+    );
+  }, []);
+
+  const cafeName = toSafeText(rtdbSettings.cafeName ?? settings?.cafeName, "Joy's Cafe");
+  const openingHours = toSafeText(
+    rtdbSettings.openingHours ?? settings?.openingHours,
+    'Open Daily',
+  );
+  const snacksTiming = toSafeText(
+    rtdbSettings.snacksTiming ?? settings?.snacksTiming,
+    'Available throughout the day',
+  );
+  const addressText = toSafeText(
+    rtdbSettings.address ?? rtdbSettings.cafeAddress ?? settings?.address,
+    'Located via Google Maps pin',
+  );
+  const contactNumber = toSafeText(
+    rtdbSettings.contactNumber ?? settings?.contactNumber,
+    '',
+  );
+  const whatsappNumber = toSafeText(
+    rtdbSettings.whatsappNumber ?? rtdbSettings.waOwnerNumber ?? settings?.whatsappNumber,
+    '',
+  );
+  const googleMapsUrl = toSafeText(
+    rtdbSettings.googleMapsUrl ?? settings?.googleMapsUrl,
+    'https://maps.google.com',
+  );
 
   const whatsappDigits = whatsappNumber.replace(/\D/g, '');
   const whatsappBaseUrl = whatsappDigits

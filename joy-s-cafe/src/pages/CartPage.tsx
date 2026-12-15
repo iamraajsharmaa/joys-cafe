@@ -1,17 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
-  Award,
   CheckCircle2,
   Clock,
-  Gift,
   Lock,
   MapPin,
-  MessageCircle,
   Minus,
   Plus,
   QrCode,
-  ShieldCheck,
   ShoppingBag,
   Trash2,
   Utensils,
@@ -21,12 +17,9 @@ import {
   buildDirectWhatsappOrderUrl,
   generateCafeOrderId,
   getGpsEnabledFromRtdb,
-  getLoyaltyAccountFromRtdb,
   getOwnerWhatsappFromRtdb,
   normalizeLoyaltyPhone,
-  recordOrderLoyaltyInRtdb,
   saveOrderToRtdb,
-  type LoyaltyAccountRecord,
 } from '../lib/firebaseRtdb';
 import {
   calculateDistanceMeters,
@@ -101,11 +94,6 @@ export function CartPage({
 
   const [cooldownMs, setCooldownMs] = useState<number>(() => getRemainingOrderCooldownMs());
 
-  const [loyaltyAccount, setLoyaltyAccount] = useState<LoyaltyAccountRecord | null>(null);
-  const [loyaltyLoading, setLoyaltyLoading] = useState(false);
-  const [redeemEnabled, setRedeemEnabled] = useState(false);
-  const [redeemPointsInput, setRedeemPointsInput] = useState('');
-
   const [geoState, setGeoState] = useState<GeoState>({
     status: 'idle',
     distanceMeters: null,
@@ -142,46 +130,6 @@ export function CartPage({
     }
   }, [settings.geoCheckEnabled]);
 
-  const normalizedEnteredPhone = normalizeLoyaltyPhone(customerPhone);
-
-  useEffect(() => {
-    if (!normalizedEnteredPhone) {
-      setLoyaltyAccount(null);
-      setLoyaltyLoading(false);
-      setRedeemEnabled(false);
-      setRedeemPointsInput('');
-      return;
-    }
-
-    let cancelled = false;
-    setLoyaltyLoading(true);
-    const lookupLoyalty = async () => {
-      try {
-        const account = await getLoyaltyAccountFromRtdb(normalizedEnteredPhone).catch(() => null);
-        if (!cancelled) {
-          setLoyaltyAccount(account);
-          if (!account || account.points <= 0) {
-            setRedeemEnabled(false);
-            setRedeemPointsInput('');
-          }
-        }
-      } finally {
-        if (!cancelled) {
-          setLoyaltyLoading(false);
-        }
-      }
-    };
-
-    const timer = window.setTimeout(() => {
-      void lookupLoyalty();
-    }, 250);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [normalizedEnteredPhone]);
-
   const cartSignature = cart.map((c) => `${c.key}:${c.quantity}`).join('|');
   const idempotencyKeyRef = useRef<string>(
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -198,15 +146,7 @@ export function CartPage({
 
   const subtotal = cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
   const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
-  const availablePoints = loyaltyAccount?.points ?? 0;
-  const maxRedeemablePoints = Math.min(availablePoints, Math.floor(subtotal));
-  const parsedRedeemInput = Math.max(0, Math.floor(Number(redeemPointsInput) || 0));
-  const appliedRedeemPoints =
-    normalizedEnteredPhone && redeemEnabled && maxRedeemablePoints > 0
-      ? Math.min(maxRedeemablePoints, parsedRedeemInput)
-      : 0;
-  const finalTotal = Math.max(0, subtotal - appliedRedeemPoints);
-  const projectedEarnedPoints = normalizedEnteredPhone ? Math.floor(finalTotal / 10) : 0;
+  const finalTotal = subtotal;
 
   const verifyGeofencePosition = (): Promise<{
     ok: boolean;
@@ -344,7 +284,6 @@ export function CartPage({
         verifiedCoords = geoResult.coords;
       }
 
-      // Always read the latest saved Admin WhatsApp number live from Firebase /settings
       const liveOwnerWhatsapp = await Promise.race([
         getOwnerWhatsappFromRtdb(settings.whatsappNumber),
         new Promise<string>((resolve) =>
@@ -355,7 +294,6 @@ export function CartPage({
       let confirmedOrder: OrderRecord;
       let accessToken = '';
       let whatsappOrderUrl = '';
-      let loyaltySyncedToRtdb = false;
 
       try {
         const res = await apiRequest<{
@@ -363,7 +301,6 @@ export function CartPage({
           accessToken: string;
           whatsappUrl?: string;
           whatsappOrderUrl?: string;
-          loyaltyMirroredToRtdb?: boolean;
         }>('/api/orders', {
           method: 'POST',
           body: {
@@ -373,7 +310,6 @@ export function CartPage({
             tableNumber: effectiveOrderType === 'dine_in' ? cleanTable : '',
             deliveryAddress: effectiveOrderType === 'delivery' ? deliveryAddress.trim() : '',
             specialInstructions: specialInstructions.trim(),
-            loyaltyPointsRedeemed: appliedRedeemPoints,
             ...(verifiedCoords ? { customerLocation: verifiedCoords } : {}),
             whatsappOptIn: true,
             idempotencyKey: idempotencyKeyRef.current,
@@ -387,7 +323,6 @@ export function CartPage({
 
         confirmedOrder = res.order;
         accessToken = res.accessToken || '';
-        loyaltySyncedToRtdb = Boolean(res.loyaltyMirroredToRtdb);
         whatsappOrderUrl = buildDirectWhatsappOrderUrl(
           settings.cafeName,
           liveOwnerWhatsapp || settings.whatsappNumber,
@@ -426,14 +361,14 @@ export function CartPage({
           deliveryAddress: effectiveOrderType === 'delivery' ? deliveryAddress.trim() : '',
           specialInstructions: specialInstructions.trim(),
           subtotal,
-          discountAmount: appliedRedeemPoints,
-          loyaltyPointsRedeemed: appliedRedeemPoints,
+          discountAmount: 0,
+          loyaltyPointsRedeemed: 0,
           totalAmount: finalTotal,
           paymentMethod: 'Pay at Counter',
           paymentStatus: 'Unpaid',
           orderStatus: 'Order Received',
           delayMinutes: 0,
-          loyaltyPointsCredited: Boolean(phoneDigits),
+          loyaltyPointsCredited: false,
           whatsappOptIn: true,
           items: cart.map((entry, idx) => ({
             id: idx + 1,
@@ -469,23 +404,6 @@ export function CartPage({
           );
         } catch {
           throw apiErr;
-        }
-      }
-
-      if (phoneDigits && !loyaltySyncedToRtdb) {
-        try {
-          await Promise.race([
-            recordOrderLoyaltyInRtdb({
-              phone: phoneDigits,
-              name: trimmedName,
-              orderNumber: confirmedOrder.orderNumber,
-              finalTotal: confirmedOrder.totalAmount,
-              redeemedPoints: appliedRedeemPoints,
-            }),
-            new Promise((resolve) => window.setTimeout(resolve, 4000)),
-          ]);
-        } catch {
-          // Non-blocking
         }
       }
 
@@ -538,6 +456,10 @@ export function CartPage({
 
   const isCooldownActive = cooldownMs > 0;
   const scannedTableLabel = formatTableLabel(scannedTable);
+  const lockedTableVal = sanitizeTableValue(scannedTable);
+  const effectiveOrderType: 'dine_in' | 'takeaway' | 'delivery' = lockedTableVal
+    ? 'dine_in'
+    : orderType;
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
@@ -759,389 +681,157 @@ export function CartPage({
                   placeholder="10-digit mobile number"
                   className="w-full px-3.5 py-2.5 rounded-lg border border-[#711B2B]/25 text-sm font-mono-num focus:outline-none focus:border-[#711B2B]"
                 />
-                <p className="text-[11px] text-[#711B2B] font-medium mt-1">
-                  Enter mobile number to earn 1 Loyalty Point per ₹10 spent!
-                </p>
               </div>
 
-              {normalizedEnteredPhone && (
-                <div className="rounded-xl bg-[#FFF5E9]/70 border border-[#C7A36A]/45 p-3.5 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#711B2B]">
-                      <Award className="w-4 h-4 text-[#C7A36A]" />
-                      Loyalty Rewards
-                    </span>
-                    <span className="font-mono-num text-xs font-bold text-[#292323]">
-                      {loyaltyLoading
-                        ? 'Checking...'
-                        : `${availablePoints} pts available`}
-                    </span>
-                  </div>
-
-                  {!loyaltyLoading && availablePoints > 0 && maxRedeemablePoints > 0 ? (
-                    <div className="space-y-2 pt-1 border-t border-[#711B2B]/10">
-                      <label className="flex items-center justify-between gap-2 cursor-pointer">
-                        <span className="flex items-center gap-2 text-xs font-semibold text-[#292323]">
-                          <input
-                            type="checkbox"
-                            checked={redeemEnabled}
-                            onChange={(e) => {
-                              const checked = e.target.checked;
-                              setRedeemEnabled(checked);
-                              if (checked && !redeemPointsInput) {
-                                setRedeemPointsInput(String(maxRedeemablePoints));
-                              }
-                            }}
-                            className="rounded border-[#711B2B]/40 text-[#711B2B] focus:ring-[#711B2B]"
-                          />
-                          Redeem Points (1 Point = ₹1 Off)
-                        </span>
-                        <span className="text-[11px] font-mono-num font-semibold text-emerald-700">
-                          Up to ₹{maxRedeemablePoints} off
-                        </span>
-                      </label>
-
-                      {redeemEnabled && (
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="number"
-                            min={1}
-                            max={maxRedeemablePoints}
-                            value={redeemPointsInput}
-                            onChange={(e) => {
-                              const raw = e.target.value;
-                              if (raw === '') {
-                                setRedeemPointsInput('');
-                                return;
-                              }
-                              const n = Math.max(
-                                0,
-                                Math.min(maxRedeemablePoints, Math.floor(Number(raw) || 0)),
-                              );
-                              setRedeemPointsInput(String(n));
-                            }}
-                            placeholder={`1 – ${maxRedeemablePoints}`}
-                            className="flex-1 px-3 py-1.5 rounded-lg border border-[#711B2B]/25 bg-white text-xs font-mono-num font-semibold focus:outline-none focus:border-[#711B2B]"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setRedeemPointsInput(String(maxRedeemablePoints))}
-                            className="px-2.5 py-1.5 rounded-lg bg-[#711B2B] text-white text-[11px] font-semibold hover:bg-[#4B101C] cursor-pointer"
-                          >
-                            Use Max ({maxRedeemablePoints})
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    !loyaltyLoading && (
-                      <p className="text-[11px] text-[#292323]/70">
-                        You&apos;ll start earning points automatically on this order (1 pt per ₹10 spent).
-                      </p>
-                    )
-                  )}
-
-                  <div className="flex items-center justify-between text-[11px] pt-1 border-t border-[#711B2B]/10">
-                    <span className="inline-flex items-center gap-1 text-[#292323]/75">
-                      <Gift className="w-3.5 h-3.5 text-[#711B2B]" />
-                      Points earned on this order:
-                    </span>
-                    <span className="font-mono-num font-bold text-emerald-700">
-                      +{projectedEarnedPoints} pts
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-semibold text-[#292323]/85">
-                    Order Type *
+              {!lockedTableVal && (
+                <div>
+                  <label className="block text-xs font-semibold text-[#292323]/85 mb-1.5">
+                    Order Type
                   </label>
-                  {scannedTableLabel && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#711B2B]">
-                      <Lock className="w-3 h-3" />
-                      Dine-in locked via QR
-                    </span>
-                  )}
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  {settings.dineInEnabled && (
-                    <button
-                      type="button"
-                      onClick={() => setOrderType('dine_in')}
-                      className={`py-2.5 px-3 rounded-lg text-sm font-semibold border transition-colors cursor-pointer ${
-                        (scannedTableLabel ? 'dine_in' : orderType) === 'dine_in'
-                          ? 'bg-[#711B2B] text-white border-[#711B2B]'
-                          : 'bg-[#FFF5E9]/50 text-[#292323] border-[#711B2B]/20 hover:bg-[#FFF5E9]'
-                      }`}
-                    >
-                      Dine-in
-                    </button>
-                  )}
-                  {settings.takeawayEnabled && (
-                    <button
-                      type="button"
-                      disabled={Boolean(scannedTableLabel)}
-                      onClick={() => setOrderType('takeaway')}
-                      className={`py-2.5 px-3 rounded-lg text-sm font-semibold border transition-colors ${
-                        scannedTableLabel
-                          ? 'bg-neutral-100 text-neutral-400 border-neutral-200 cursor-not-allowed'
-                          : orderType === 'takeaway'
-                            ? 'bg-[#711B2B] text-white border-[#711B2B] cursor-pointer'
-                            : 'bg-[#FFF5E9]/50 text-[#292323] border-[#711B2B]/20 hover:bg-[#FFF5E9] cursor-pointer'
-                      }`}
-                    >
-                      Takeaway
-                    </button>
-                  )}
-                  {settings.deliveryEnabled && (
-                    <button
-                      type="button"
-                      disabled={Boolean(scannedTableLabel)}
-                      onClick={() => setOrderType('delivery')}
-                      className={`col-span-2 py-2.5 px-3 rounded-lg text-sm font-semibold border transition-colors ${
-                        scannedTableLabel
-                          ? 'bg-neutral-100 text-neutral-400 border-neutral-200 cursor-not-allowed'
-                          : orderType === 'delivery'
-                            ? 'bg-[#711B2B] text-white border-[#711B2B] cursor-pointer'
-                            : 'bg-[#FFF5E9]/50 text-[#292323] border-[#711B2B]/20 hover:bg-[#FFF5E9] cursor-pointer'
-                      }`}
-                    >
-                      Delivery
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {(scannedTableLabel || orderType === 'dine_in') && (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label
-                      htmlFor="guest-table"
-                      className="block text-xs font-semibold text-[#292323]/85"
-                    >
-                      Select Your Table Number (1–15) *
-                    </label>
-                    {scannedTableLabel ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
-                        <Lock className="w-3 h-3" />
-                        Locked from Table QR
-                      </span>
-                    ) : tableNumber ? (
-                      <span className="text-[11px] font-bold text-[#711B2B]">
-                        Selected: {formatTableLabel(tableNumber)}
-                      </span>
-                    ) : (
-                      <span className="text-[11px] font-medium text-amber-800">
-                        Required
-                      </span>
+                  <div className="grid grid-cols-3 gap-2">
+                    {settings.dineInEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => setOrderType('dine_in')}
+                        className={`py-2 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                          effectiveOrderType === 'dine_in'
+                            ? 'bg-[#711B2B] text-white border-[#711B2B]'
+                            : 'bg-white text-[#292323] border-[#711B2B]/20 hover:bg-[#FFF5E9]'
+                        }`}
+                      >
+                        Dine-In
+                      </button>
+                    )}
+                    {settings.takeawayEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => setOrderType('takeaway')}
+                        className={`py-2 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                          effectiveOrderType === 'takeaway'
+                            ? 'bg-[#711B2B] text-white border-[#711B2B]'
+                            : 'bg-white text-[#292323] border-[#711B2B]/20 hover:bg-[#FFF5E9]'
+                        }`}
+                      >
+                        Takeaway
+                      </button>
+                    )}
+                    {settings.deliveryEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => setOrderType('delivery')}
+                        className={`py-2 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                          effectiveOrderType === 'delivery'
+                            ? 'bg-[#711B2B] text-white border-[#711B2B]'
+                            : 'bg-white text-[#292323] border-[#711B2B]/20 hover:bg-[#FFF5E9]'
+                        }`}
+                      >
+                        Delivery
+                      </button>
                     )}
                   </div>
-
-                  {scannedTableLabel ? (
-                    <div className="relative">
-                      <input
-                        id="guest-table"
-                        type="text"
-                        required
-                        readOnly
-                        disabled
-                        value={scannedTableLabel}
-                        className="w-full px-3.5 py-2.5 rounded-lg border text-sm font-mono-num bg-[#FFF5E9] border-[#711B2B]/35 text-[#711B2B] font-bold pr-10 cursor-not-allowed select-none"
-                      />
-                      <Lock className="w-4 h-4 text-[#711B2B] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    </div>
-                  ) : (
-                    <div
-                      id="guest-table"
-                      role="radiogroup"
-                      aria-label="Select Table Number"
-                      className="grid grid-cols-5 gap-2"
-                    >
-                      {TABLE_OPTIONS.map((num) => {
-                        const selected = sanitizeTableValue(tableNumber) === num;
-                        return (
-                          <button
-                            key={num}
-                            type="button"
-                            role="radio"
-                            aria-checked={selected}
-                            onClick={() => setTableNumber(num)}
-                            className={`py-2 px-1 rounded-lg border text-xs font-mono-num font-bold transition-colors cursor-pointer ${
-                              selected
-                                ? 'bg-[#711B2B] text-white border-[#711B2B] ring-2 ring-[#C7A36A]/60'
-                                : 'bg-[#FFF5E9]/50 text-[#292323] border-[#711B2B]/20 hover:bg-[#FFF5E9] hover:border-[#711B2B]'
-                            }`}
-                          >
-                            T-{num}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
                 </div>
               )}
 
-              {orderType === 'delivery' && (
+              {effectiveOrderType === 'dine_in' && !lockedTableVal && (
                 <div>
                   <label
-                    htmlFor="guest-address"
+                    htmlFor="table-select"
+                    className="block text-xs font-semibold text-[#292323]/85 mb-1.5"
+                  >
+                    Select Table *
+                  </label>
+                  <select
+                    id="table-select"
+                    value={tableNumber}
+                    onChange={(e) => setTableNumber(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-[#711B2B]/25 bg-white text-sm focus:outline-none focus:border-[#711B2B]"
+                  >
+                    <option value="">Choose Table (1 – 15)</option>
+                    {TABLE_OPTIONS.map((num) => (
+                      <option key={num} value={num}>
+                        Table {num}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {effectiveOrderType === 'delivery' && (
+                <div>
+                  <label
+                    htmlFor="delivery-address"
                     className="block text-xs font-semibold text-[#292323]/85 mb-1.5"
                   >
                     Delivery Address *
                   </label>
                   <textarea
-                    id="guest-address"
+                    id="delivery-address"
                     rows={2}
-                    required
                     value={deliveryAddress}
                     onChange={(e) => setDeliveryAddress(e.target.value)}
-                    placeholder="House / Flat, Street, Landmark..."
+                    placeholder="House/flat no., street, landmark"
                     className="w-full px-3.5 py-2.5 rounded-lg border border-[#711B2B]/25 text-sm focus:outline-none focus:border-[#711B2B]"
                   />
                 </div>
               )}
 
-              {settings.geoCheckEnabled && (
-                <div
-                  className={`rounded-xl border p-3.5 space-y-2.5 ${
-                    geoState.status === 'verified'
-                      ? 'bg-emerald-50/70 border-emerald-200'
-                      : geoState.status === 'too_far' || geoState.status === 'error'
-                        ? 'bg-red-50/70 border-red-200'
-                        : 'bg-[#FFF5E9]/45 border-[#711B2B]/15'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 text-xs font-bold text-[#292323]">
-                      <MapPin className="w-3.5 h-3.5 text-[#711B2B]" />
-                      GPS Geofencing ({settings.geoRadiusMeters || 80}m radius)
-                    </span>
-                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#711B2B] text-white">
-                      In-Cafe Required
-                    </span>
-                  </div>
-
-                  <p
-                    className={`text-xs ${
-                      geoState.status === 'verified'
-                        ? 'text-emerald-800 font-medium'
-                        : geoState.status === 'too_far' || geoState.status === 'error'
-                          ? 'text-red-800 font-medium'
-                          : 'text-[#292323]/70'
-                    }`}
-                  >
-                    {geoState.message ||
-                      `When you click Place Order, we verify you are within ${settings.geoRadiusMeters || 80}m of ${settings.cafeName}.`}
-                  </p>
-
-                  <button
-                    type="button"
-                    onClick={handleVerifyLocation}
-                    disabled={geoState.status === 'checking'}
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-[#711B2B]/25 bg-white text-xs font-semibold text-[#711B2B] hover:bg-[#FFF5E9] disabled:opacity-60 cursor-pointer"
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    {geoState.status === 'checking'
-                      ? 'Checking Location...'
-                      : geoState.status === 'verified'
-                        ? 'Re-check In-Cafe Location'
-                        : 'Check My Location Now'}
-                  </button>
-                </div>
-              )}
-
               <div>
                 <label
-                  htmlFor="guest-notes"
+                  htmlFor="special-instructions"
                   className="block text-xs font-semibold text-[#292323]/85 mb-1.5"
                 >
                   Special Instructions (Optional)
                 </label>
-                <textarea
-                  id="guest-notes"
-                  rows={2}
+                <input
+                  id="special-instructions"
+                  type="text"
                   value={specialInstructions}
                   onChange={(e) => setSpecialInstructions(e.target.value)}
-                  placeholder="Less spicy, extra chutney, no onion, etc."
+                  placeholder="Less spicy, extra chutney, etc."
                   className="w-full px-3.5 py-2.5 rounded-lg border border-[#711B2B]/25 text-sm focus:outline-none focus:border-[#711B2B]"
                 />
               </div>
 
-              <div className="flex items-start gap-2.5 rounded-lg bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs text-emerald-950">
-                <MessageCircle className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-                <span>
-                  After clicking <strong>Place Order</strong>, WhatsApp will open automatically with
-                  your pre-filled order details{formatTableLabel(tableNumber) ? ` (${formatTableLabel(tableNumber)})` : ''} so you can send it directly to {settings.cafeName}.
-                </span>
-              </div>
-            </div>
-
-            {/* Final Bill Summary */}
-            <div className="pt-4 border-t border-[#292323]/10 space-y-2 text-sm">
-              <div className="space-y-1 max-h-32 overflow-y-auto pb-2 border-b border-[#292323]/8">
-                {cart.map((c) => (
-                  <div key={c.key} className="flex justify-between text-xs text-[#292323]/75">
-                    <span className="truncate pr-2">
-                      {c.name}
-                      {c.optionLabel ? ` (${c.optionLabel})` : ''} &times; {c.quantity}
+              {settings.geoCheckEnabled && (
+                <div className="rounded-lg border border-[#711B2B]/15 bg-[#FFF5E9]/60 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#711B2B]">
+                      <MapPin className="w-3.5 h-3.5" />
+                      In-Cafe Location Check
                     </span>
-                    <span className="font-mono-num font-medium shrink-0">
-                      ₹{c.unitPrice * c.quantity}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={handleVerifyLocation}
+                      disabled={geoState.status === 'checking'}
+                      className="text-xs font-semibold text-[#711B2B] underline cursor-pointer"
+                    >
+                      {geoState.status === 'checking' ? 'Checking...' : 'Verify Location'}
+                    </button>
                   </div>
-                ))}
-              </div>
-              <div className="flex justify-between text-[#292323]/75 pt-1">
-                <span>Subtotal</span>
-                <span className="font-mono-num font-semibold text-[#292323]">₹{subtotal}</span>
-              </div>
-              {appliedRedeemPoints > 0 && (
-                <div className="flex justify-between text-emerald-700">
-                  <span>Loyalty Discount ({appliedRedeemPoints} pts)</span>
-                  <span className="font-mono-num font-bold">-₹{appliedRedeemPoints}</span>
+                  {geoState.message && (
+                    <p className="text-xs text-[#292323]/80">{geoState.message}</p>
+                  )}
                 </div>
               )}
-              <div className="flex justify-between text-[#292323]/75">
-                <span>Payment Method</span>
-                <span className="font-semibold text-[#711B2B]">Pay at Counter</span>
-              </div>
-              <div className="flex justify-between items-baseline pt-2 border-t border-[#292323]/10">
-                <span className="font-bold text-[#292323]">Total Amount</span>
-                <span className="font-mono-num text-2xl font-bold text-[#711B2B]">
-                  ₹{finalTotal}
-                </span>
-              </div>
-              {normalizedEnteredPhone && projectedEarnedPoints > 0 && (
-                <p className="text-[11px] font-semibold text-emerald-700 text-right">
-                  + {projectedEarnedPoints} Loyalty Points will be added to {normalizedEnteredPhone}
-                </p>
-              )}
             </div>
 
-            {error && (
-              <div
-                role="alert"
-                className="rounded-lg bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-red-900 flex items-start gap-2"
-              >
-                <AlertCircle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
-                <span>{error}</span>
+            <div className="border-t border-[#292323]/10 pt-4 space-y-2 text-sm">
+              <div className="flex items-center justify-between text-[#292323]/75">
+                <span>Subtotal</span>
+                <span className="font-mono-num">₹{subtotal}</span>
               </div>
-            )}
+              <div className="flex items-center justify-between text-base font-bold text-[#292323] pt-1">
+                <span>Total Payable</span>
+                <span className="font-mono-num text-[#711B2B]">₹{finalTotal}</span>
+              </div>
+            </div>
 
             <button
               type="submit"
               disabled={placing || settings.ordersPaused || isCooldownActive}
-              className="w-full py-3.5 rounded-lg bg-[#711B2B] text-white text-sm font-bold tracking-wide hover:bg-[#4B101C] disabled:opacity-60 transition-colors cursor-pointer shadow-sm"
+              className="w-full py-3.5 px-5 rounded-xl bg-[#711B2B] text-white text-sm font-bold hover:bg-[#4B101C] disabled:opacity-55 transition-colors cursor-pointer"
             >
-              {geoState.status === 'checking'
-                ? 'VERIFYING LOCATION...'
-                : placing
-                  ? 'PLACING ORDER...'
-                  : isCooldownActive
-                    ? `WAIT ${formatCooldownMmSs(cooldownMs)} TO ORDER AGAIN`
-                    : `PLACE ORDER · ₹${finalTotal}`}
+              {placing ? 'Placing Order...' : `Place Order · ₹${finalTotal}`}
             </button>
           </form>
         </div>

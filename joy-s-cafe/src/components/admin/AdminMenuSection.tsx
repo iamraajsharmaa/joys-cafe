@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+ import React, { useMemo, useState } from 'react';
 import type { FoodCategory, FoodItem } from '../../types';
 import { DEFAULT_GALLERY_IMAGES } from '../../lib/defaultCatalog';
 

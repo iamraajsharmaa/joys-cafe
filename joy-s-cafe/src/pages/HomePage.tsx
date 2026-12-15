@@ -8,6 +8,7 @@ import {
   Copy,
   MapPin,
   Phone,
+  Sparkles,
   Star,
   Utensils,
   Wifi,
@@ -97,7 +98,7 @@ export function HomePage({
       <section className="relative min-h-[540px] lg:min-h-[620px] flex items-center overflow-hidden bg-[#292323]">
         <img
           src={settings.heroImageUrl || '/src/assets/images/hero_joys_cafe_1796896818326.jpg'}
-          alt="JOY'S CAFE culinary spread"
+          alt={`${settings.cafeName} culinary spread`}
           referrerPolicy="no-referrer"
           className="absolute inset-0 w-full h-full object-cover"
         />
@@ -319,7 +320,7 @@ export function HomePage({
         </section>
       )}
 
-      {/* Why Choose JOY'S CAFE */}
+      {/* Why Choose Cafe */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
         <div className="text-center max-w-2xl mx-auto mb-10">
           <p className="text-xs font-semibold text-[#711B2B]">Our Promise</p>
@@ -347,12 +348,12 @@ export function HomePage({
             </p>
           </div>
           <div className="bg-white rounded-xl border border-[#711B2B]/12 p-6">
-            <Star className="w-6 h-6 text-[#711B2B] mb-3" />
+            <Sparkles className="w-6 h-6 text-[#711B2B] mb-3" />
             <h3 className="font-display text-xl font-semibold text-[#292323]">
-              Earn Loyalty Points Every Visit
+              Live Kitchen Tracking
             </h3>
             <p className="mt-2 text-sm text-[#292323]/75 leading-relaxed">
-              Collect 1 loyalty point for every ₹100 on paid orders and redeem them for complimentary treats and meal savings.
+              Follow your order live from kitchen preparation to plating and serving right on your screen.
             </p>
           </div>
         </div>

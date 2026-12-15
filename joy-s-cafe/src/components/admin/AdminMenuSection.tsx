@@ -4,10 +4,6 @@ import {
   AdminMenuManagerSection,
   type MenuItemUpdatePayload,
 } from '../AdminMenuManagerSection';
-import {
-  saveMenuCategoriesToRtdb,
-  updateMenuItemInCategories,
-} from '../../lib/firebaseRtdb';
 
 interface AdminMenuSectionProps {
   categories: FoodCategory[];
@@ -22,13 +18,22 @@ export const AdminMenuSection: React.FC<AdminMenuSectionProps> = ({
     itemId: number,
     updates: MenuItemUpdatePayload,
   ) => {
-    const updatedCategories = updateMenuItemInCategories(
-      categories,
-      itemId,
-      updates,
-    );
-    onCategoriesChange(updatedCategories);
-    await saveMenuCategoriesToRtdb(updatedCategories);
+    const nextCategories = (categories || []).map((cat) => ({
+      ...cat,
+      items: (cat.items || []).map((item) =>
+        item.id === itemId
+          ? {
+              ...item,
+              name: updates.name,
+              price: updates.price,
+              imageUrl: updates.imageUrl,
+              description: updates.description ?? item.description,
+              isAvailable: updates.isAvailable ?? item.isAvailable,
+            }
+          : item,
+      ),
+    }));
+    onCategoriesChange(nextCategories);
   };
 
   return (

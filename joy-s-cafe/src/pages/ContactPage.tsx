@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { onValue, ref } from 'firebase/database';
-import { Clock, MapPin, MessageCircle, Navigation, Phone, Send } from 'lucide-react';
+import { Clock, MapPin, Navigation, Phone, Send } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import { rtdb } from '../lib/firebaseRtdb';
 import type { PublicCafeSettings } from '../types';
@@ -99,19 +99,10 @@ export function ContactPage({ settings }: ContactPageProps) {
     rtdbSettings.contactNumber ?? settings?.contactNumber,
     '',
   );
-  const whatsappNumber = toSafeText(
-    rtdbSettings.whatsappNumber ?? rtdbSettings.waOwnerNumber ?? settings?.whatsappNumber,
-    '',
-  );
   const googleMapsUrl = toSafeText(
     rtdbSettings.googleMapsUrl ?? settings?.googleMapsUrl,
     'https://maps.google.com',
   );
-
-  const whatsappDigits = whatsappNumber.replace(/\D/g, '');
-  const whatsappBaseUrl = whatsappDigits
-    ? `https://wa.me/${whatsappDigits.length === 10 ? `91${whatsappDigits}` : whatsappDigits}`
-    : '';
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -158,21 +149,6 @@ export function ContactPage({ settings }: ContactPageProps) {
           setStatusMessage({
             type: 'success',
             text: `Thank you! Your feedback has been saved for ${cafeName}.`,
-          });
-          setName('');
-          setPhone('');
-          setEmail('');
-          setMessage('');
-        } else if (whatsappBaseUrl) {
-          const waText = encodeURIComponent(
-            `New Feedback for ${cafeName}\nName: ${cleanName}\nPhone: ${cleanPhone}${
-              cleanEmail ? `\nEmail: ${cleanEmail}` : ''
-            }\nMessage: ${cleanMessage}`,
-          );
-          window.open(`${whatsappBaseUrl}?text=${waText}`, '_blank', 'noopener,noreferrer');
-          setStatusMessage({
-            type: 'success',
-            text: `Opening WhatsApp to send your message to ${cafeName}.`,
           });
           setName('');
           setPhone('');
@@ -247,23 +223,6 @@ export function ContactPage({ settings }: ContactPageProps) {
                   </div>
                 </div>
               )}
-
-              {whatsappNumber && (
-                <div className="flex items-start gap-3">
-                  <MessageCircle className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-semibold text-[#292323]">WhatsApp Number</p>
-                    <a
-                      href={whatsappBaseUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-emerald-700 font-mono-num hover:underline"
-                    >
-                      {whatsappNumber}
-                    </a>
-                  </div>
-                </div>
-              )}
             </div>
 
             <div className="pt-2 flex flex-wrap gap-3">
@@ -276,17 +235,6 @@ export function ContactPage({ settings }: ContactPageProps) {
                 <Navigation className="w-4 h-4" />
                 Get Directions
               </a>
-              {whatsappBaseUrl && (
-                <a
-                  href={whatsappBaseUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-emerald-700 text-white text-sm font-semibold hover:bg-emerald-800 transition-colors"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  Chat on WhatsApp
-                </a>
-              )}
             </div>
           </div>
 

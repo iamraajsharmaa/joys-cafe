@@ -213,7 +213,7 @@ export function AdminDashboardPage({
       setShowClearOrdersModal(false);
       setClearOrdersBanner({
         type: 'ok',
-        text: 'All orders deleted from Firebase Realtime Database (/orders). Dashboard reset to 0 orders and ₹0 revenue.',
+        text: "All orders deleted from Firebase Realtime Database (/orders). Joy's Cafe dashboard reset to 0 orders and ₹0 revenue.",
       });
     } catch (err) {
       setClearOrdersBanner({

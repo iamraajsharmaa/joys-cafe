@@ -1,6 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import type { FoodCategory, FoodItem } from '../types';
-import { DEFAULT_GALLERY_IMAGES } from '../lib/defaultCatalog';
+import type { FoodCategory, FoodItem } from '../../types';
+import { DEFAULT_GALLERY_IMAGES } from '../../lib/defaultCatalog';
+import {
+  saveMenuCategoriesToRtdb,
+  updateMenuItemInCategories,
+} from '../../lib/firebaseRtdb';
 
 export interface MenuItemUpdatePayload {
   name: string;
@@ -10,14 +14,14 @@ export interface MenuItemUpdatePayload {
   isAvailable?: boolean;
 }
 
-interface AdminMenuManagerSectionProps {
+interface AdminMenuSectionProps {
   categories: FoodCategory[];
-  onSaveItem: (itemId: number, updates: MenuItemUpdatePayload) => Promise<void> | void;
+  onCategoriesChange: (nextCategories: FoodCategory[]) => void;
 }
 
-export const AdminMenuManagerSection: React.FC<AdminMenuManagerSectionProps> = ({
+export const AdminMenuSection: React.FC<AdminMenuSectionProps> = ({
   categories,
-  onSaveItem,
+  onCategoriesChange,
 }) => {
   const [selectedCategorySlug, setSelectedCategorySlug] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -103,13 +107,20 @@ export const AdminMenuManagerSection: React.FC<AdminMenuManagerSectionProps> = (
     setErrorMsg('');
     setFeedbackMsg('');
     try {
-      await onSaveItem(item.id, {
+      const updates: MenuItemUpdatePayload = {
         name: cleanName,
         price: Math.round(numericPrice),
         imageUrl: draftImageUrl.trim(),
         description: draftDescription.trim(),
         isAvailable: draftAvailable,
-      });
+      };
+      const updatedCategories = updateMenuItemInCategories(
+        categories,
+        item.id,
+        updates,
+      );
+      onCategoriesChange(updatedCategories);
+      await saveMenuCategoriesToRtdb(updatedCategories);
       setFeedbackMsg(`"${cleanName}" ka name aur photo update ho gaya.`);
       setEditingItemId(null);
     } catch (err) {

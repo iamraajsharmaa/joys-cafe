@@ -7,6 +7,21 @@ import type {
   PublicWifiInfo,
 } from '../types';
 
+import heroJoysCafeImg from '../assets/images/hero_joys_cafe_1796896818326.jpg';
+import cafeInteriorImg from '../assets/images/cafe_interior_atmosphere_1796896821515.jpg';
+import gallerySeatingImg from '../assets/images/gallery_cafe_seating_1796899270669.jpg';
+import chaiSnacksSpreadImg from '../assets/images/gallery_chai_snacks_spread_1796899270433.jpg';
+import snacksDosaImg from '../assets/images/showcase_snacks_dosa_1796896819338.jpg';
+import comboMealsImg from '../assets/images/showcase_combo_meals_1796896818305.jpg';
+import riceBiryaniImg from '../assets/images/showcase_rice_biryani_1796896819898.jpg';
+import beveragesImg from '../assets/images/showcase_beverages_1796896820746.jpg';
+import dalTadkaComboImg from '../assets/images/dish_dal_tadka_combo_1796901789221.jpg';
+import alooParathaImg from '../assets/images/dish_aloo_paratha_1796901789846.jpg';
+import idlySambharImg from '../assets/images/dish_idly_sambhar_1796901790989.jpg';
+import vegBiryaniImg from '../assets/images/dish_veg_biryani_1796901791261.jpg';
+import paneerMasalaComboImg from '../assets/images/dish_paneer_masala_combo_1796901791414.jpg';
+import filterCoffeeImg from '../assets/images/dish_filter_coffee_1796901793293.jpg';
+
 export const DEFAULT_LOYALTY_REWARDS: LoyaltyReward[] = [
   {
     id: 'reward-cold-coffee',
@@ -51,12 +66,12 @@ export const DEFAULT_INSTAGRAM_CARD_SETTINGS: PublicInstagramCardSettings = {
   locationText: 'VISIT AGAIN SOON!',
   logoUrl: '',
   backgroundUrls: [
-    '/src/assets/images/hero_joys_cafe_1796896818326.jpg',
-    '/src/assets/images/gallery_chai_snacks_spread_1796899270433.jpg',
-    '/src/assets/images/showcase_snacks_dosa_1796896819338.jpg',
-    '/src/assets/images/showcase_combo_meals_1796896818305.jpg',
-    '/src/assets/images/showcase_rice_biryani_1796896819898.jpg',
-    '/src/assets/images/showcase_beverages_1796896820746.jpg',
+    heroJoysCafeImg,
+    chaiSnacksSpreadImg,
+    snacksDosaImg,
+    comboMealsImg,
+    riceBiryaniImg,
+    beveragesImg,
   ],
   enabledTemplates: ['burgundy-luxury', 'minimal-aesthetic', 'food-lover'],
 };
@@ -70,8 +85,8 @@ export const CANONICAL_GOOGLE_MAPS_STORAGE_URL =
 export const DEFAULT_PUBLIC_SETTINGS: PublicCafeSettings = {
   cafeName: "Joy's Cafe",
   logoUrl: '',
-  heroImageUrl: '/src/assets/images/hero_joys_cafe_1796896818326.jpg',
-  aboutImageUrl: '/src/assets/images/cafe_interior_atmosphere_1796896821515.jpg',
+  heroImageUrl: heroJoysCafeImg,
+  aboutImageUrl: cafeInteriorImg,
   contactNumber: '',
   whatsappNumber: '',
   address: 'Saket / Mehrauli Area, New Delhi (See Google Maps)',
@@ -111,7 +126,7 @@ export const DEFAULT_GALLERY_IMAGES: GalleryImageEntry[] = [
     id: 1,
     title: 'Warm Dining Atmosphere',
     category: 'Cafe Interior',
-    imageUrl: '/src/assets/images/cafe_interior_atmosphere_1796896821515.jpg',
+    imageUrl: cafeInteriorImg,
     caption: 'Sunlit seating and relaxed neighborhood cafe warmth.',
     sortOrder: 1,
     isActive: true,
@@ -120,7 +135,7 @@ export const DEFAULT_GALLERY_IMAGES: GalleryImageEntry[] = [
     id: 2,
     title: 'Burgundy & Teak Cafe Seating',
     category: 'Restaurant Seating',
-    imageUrl: '/src/assets/images/gallery_cafe_seating_1796899270669.jpg',
+    imageUrl: gallerySeatingImg,
     caption: 'Handcrafted wooden tables and cozy upholstered chairs.',
     sortOrder: 2,
     isActive: true,
@@ -129,7 +144,7 @@ export const DEFAULT_GALLERY_IMAGES: GalleryImageEntry[] = [
     id: 3,
     title: 'Chai, Masala Dosa & Grilled Sandwiches',
     category: 'Snacks',
-    imageUrl: '/src/assets/images/gallery_chai_snacks_spread_1796899270433.jpg',
+    imageUrl: chaiSnacksSpreadImg,
     caption: 'Freshly toasted tiffins and crisp dosas straight from the kitchen.',
     sortOrder: 3,
     isActive: true,
@@ -138,7 +153,7 @@ export const DEFAULT_GALLERY_IMAGES: GalleryImageEntry[] = [
     id: 4,
     title: 'Crisp Golden Masala Dosa',
     category: 'Snacks',
-    imageUrl: '/src/assets/images/showcase_snacks_dosa_1796896819338.jpg',
+    imageUrl: snacksDosaImg,
     caption: 'Served hot with aromatic sambar and fresh coconut chutney.',
     sortOrder: 4,
     isActive: true,
@@ -147,7 +162,7 @@ export const DEFAULT_GALLERY_IMAGES: GalleryImageEntry[] = [
     id: 5,
     title: 'Special Indian Combo Thalis',
     category: 'Combo Meals',
-    imageUrl: '/src/assets/images/showcase_combo_meals_1796896818305.jpg',
+    imageUrl: comboMealsImg,
     caption: 'Combo meals served with mint chutney & cucumber salad.',
     sortOrder: 5,
     isActive: true,
@@ -156,7 +171,7 @@ export const DEFAULT_GALLERY_IMAGES: GalleryImageEntry[] = [
     id: 6,
     title: 'Aromatic Biryani & Rice Bowls',
     category: 'Rice Dishes',
-    imageUrl: '/src/assets/images/showcase_rice_biryani_1796896819898.jpg',
+    imageUrl: riceBiryaniImg,
     caption: 'Fragrant basmati rice layered with herbs and spices.',
     sortOrder: 6,
     isActive: true,
@@ -165,7 +180,7 @@ export const DEFAULT_GALLERY_IMAGES: GalleryImageEntry[] = [
     id: 7,
     title: 'Filter Coffee & Fresh Coolers',
     category: 'Beverages',
-    imageUrl: '/src/assets/images/showcase_beverages_1796896820746.jpg',
+    imageUrl: beveragesImg,
     caption: 'Brewed coffee, spiced buttermilk, mojitos, and fresh juices.',
     sortOrder: 7,
     isActive: true,
@@ -174,7 +189,7 @@ export const DEFAULT_GALLERY_IMAGES: GalleryImageEntry[] = [
     id: 8,
     title: "Signature Table Spread at Joy's Cafe",
     category: 'Cafe Interior',
-    imageUrl: '/src/assets/images/hero_joys_cafe_1796896818326.jpg',
+    imageUrl: heroJoysCafeImg,
     caption: 'Good food and great moments shared around the table.',
     sortOrder: 8,
     isActive: true,
@@ -832,14 +847,73 @@ const RAW_MENU_DATA: SeedCategory[] = [
 ];
 
 export const VERIFIED_DISH_PHOTOS: Record<string, string> = {
-  'masala-dosa': '/src/assets/images/showcase_snacks_dosa_1796896819338.jpg',
-  'idly-sambhar': '/src/assets/images/dish_idly_sambhar_1796901790989.jpg',
-  'aloo-paratha': '/src/assets/images/dish_aloo_paratha_1796901789846.jpg',
-  'dal-tadka-with-rice-and-roti': '/src/assets/images/dish_dal_tadka_combo_1796901789221.jpg',
-  'paneer-masala-with-roti': '/src/assets/images/dish_paneer_masala_combo_1796901791414.jpg',
-  'veg-biryani': '/src/assets/images/dish_veg_biryani_1796901791261.jpg',
-  'egg-biryani': '/src/assets/images/showcase_rice_biryani_1796896819898.jpg',
-  'filter-coffee': '/src/assets/images/dish_filter_coffee_1796901793293.jpg',
+  // Dosas, Appam, Uttapam & Idly
+  'plain-dosa': snacksDosaImg,
+  'masala-dosa': snacksDosaImg,
+  'paneer-dosa': snacksDosaImg,
+  'egg-dosa': snacksDosaImg,
+  'appam-with-aloo-masala': idlySambharImg,
+  'appam-with-veg-kurma': idlySambharImg,
+  'appam-with-egg-masala': idlySambharImg,
+  uttapam: snacksDosaImg,
+  'idly-sambhar': idlySambharImg,
+
+  // Upma, Parathas, Sandwiches, Maggi, Pasta & Omelettes
+  upma: chaiSnacksSpreadImg,
+  'aloo-paratha': alooParathaImg,
+  'onion-paratha': alooParathaImg,
+  'paneer-paratha': alooParathaImg,
+  'mix-paratha': alooParathaImg,
+  'veg-sandwich-with-tea': chaiSnacksSpreadImg,
+  'grilled-cheese-sandwich-with-coffee': chaiSnacksSpreadImg,
+  'potato-grilled-sandwich': chaiSnacksSpreadImg,
+  'paneer-grilled-sandwich': chaiSnacksSpreadImg,
+  maggi: chaiSnacksSpreadImg,
+  'pasta-red-sauce': chaiSnacksSpreadImg,
+  'pasta-white-sauce': chaiSnacksSpreadImg,
+  'bread-omelette-with-tea': chaiSnacksSpreadImg,
+  'cheese-omelette-with-tea': chaiSnacksSpreadImg,
+  'tomato-cheese-omelette-with-tea': chaiSnacksSpreadImg,
+
+  // Combo Meals
+  'dal-tadka-with-roti': dalTadkaComboImg,
+  'dal-tadka-with-rice-and-roti': dalTadkaComboImg,
+  'dal-tadka-with-paneer-bhurji-and-roti': paneerMasalaComboImg,
+  'paneer-masala-with-roti': paneerMasalaComboImg,
+  'paneer-curry-with-rice-and-roti': paneerMasalaComboImg,
+  'dal-tadka-with-egg-bhurji-and-roti': comboMealsImg,
+  'egg-curry-with-rice': comboMealsImg,
+  'egg-masala-with-rice-and-roti': comboMealsImg,
+
+  // Rice, Biryani & Indian Meals
+  'veg-fried-rice': riceBiryaniImg,
+  'veg-pulao': riceBiryaniImg,
+  'curd-rice': riceBiryaniImg,
+  'lemon-rice': riceBiryaniImg,
+  'egg-fried-rice': riceBiryaniImg,
+  'veg-biryani': vegBiryaniImg,
+  'egg-biryani': riceBiryaniImg,
+  'steam-rice': riceBiryaniImg,
+  curd: comboMealsImg,
+  'mix-raita': comboMealsImg,
+  'butter-roti': alooParathaImg,
+
+  // Beverages
+  'tea-coffee': filterCoffeeImg,
+  'filter-coffee': filterCoffeeImg,
+  'tea-with-butter-toast': filterCoffeeImg,
+  'cold-coffee': filterCoffeeImg,
+  'ice-tea': beveragesImg,
+  mojito: beveragesImg,
+  'fruit-punch': beveragesImg,
+  'butter-milk': beveragesImg,
+  'sweet-salted-lassi': beveragesImg,
+  'soft-drink-250ml': beveragesImg,
+  'fresh-lime-water': beveragesImg,
+  'fresh-lime-soda': beveragesImg,
+  'mineral-water': beveragesImg,
+  'banana-shake': beveragesImg,
+  'carrot-beetroot-juice': beveragesImg,
 };
 
 let nextItemId = 1;

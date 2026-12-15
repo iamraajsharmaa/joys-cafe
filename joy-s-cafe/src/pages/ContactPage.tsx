@@ -8,6 +8,51 @@ interface ContactPageProps {
   settings: PublicCafeSettings;
 }
 
+function toSafeText(value: unknown, fallback: string): string {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed || fallback;
+  }
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    if (typeof record.message === 'string' && record.message.trim()) {
+      return record.message.trim();
+    }
+    if (typeof record.error === 'string' && record.error.trim()) {
+      return record.error.trim();
+    }
+  }
+  return fallback;
+}
+
+async function saveFeedbackToFirebaseRtdb(payload: {
+  name: string;
+  phone: string;
+  email: string;
+  message: string;
+  cafeName: string;
+}): Promise<boolean> {
+  const envUrl =
+    typeof import.meta !== 'undefined' && import.meta.env
+      ? String(import.meta.env.VITE_FIREBASE_DATABASE_URL || '').trim()
+      : '';
+  const baseUrl = envUrl.replace(/\/+$/, '');
+  if (!baseUrl) return false;
+
+  const res = await fetch(`${baseUrl}/feedback.json`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...payload,
+      createdAt: new Date().toISOString(),
+    }),
+  });
+  return res.ok;
+}
+
 export function ContactPage({ settings }: ContactPageProps) {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -19,41 +64,107 @@ export function ContactPage({ settings }: ContactPageProps) {
     text: string;
   } | null>(null);
 
+  const cafeName = toSafeText(settings?.cafeName, "Joy's Cafe");
+  const openingHours = toSafeText(settings?.openingHours, 'Open Daily');
+  const snacksTiming = toSafeText(settings?.snacksTiming, 'Available throughout the day');
+  const addressText = toSafeText(settings?.address, 'Located via Google Maps pin');
+  const contactNumber = toSafeText(settings?.contactNumber, '');
+  const whatsappNumber = toSafeText(settings?.whatsappNumber, '');
+  const googleMapsUrl = toSafeText(settings?.googleMapsUrl, 'https://maps.google.com');
+
+  const whatsappDigits = whatsappNumber.replace(/\D/g, '');
+  const whatsappBaseUrl = whatsappDigits
+    ? `https://wa.me/${whatsappDigits.length === 10 ? `91${whatsappDigits}` : whatsappDigits}`
+    : '';
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
     setStatusMessage(null);
+
+    const cleanName = name.trim();
+    const cleanPhone = phone.trim();
+    const cleanEmail = email.trim();
+    const cleanMessage = message.trim();
+
     try {
-      const res = await apiRequest<{ message: string }>('/api/contact', {
+      const res = await apiRequest<{ message?: unknown }>('/api/contact', {
         method: 'POST',
-        body: { name, phone, email, message },
+        body: {
+          name: cleanName,
+          phone: cleanPhone,
+          email: cleanEmail,
+          message: cleanMessage,
+        },
       });
-      setStatusMessage({ type: 'success', text: res.message });
+
+      const confirmationText = toSafeText(
+        res?.message,
+        `Thank you, ${cleanName || 'guest'}! Your message has been sent to ${cafeName}.`,
+      );
+
+      setStatusMessage({ type: 'success', text: confirmationText });
       setName('');
       setPhone('');
       setEmail('');
       setMessage('');
-    } catch (err) {
-      setStatusMessage({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Unable to send message.',
-      });
+    } catch (apiErr) {
+      try {
+        const savedInRtdb = await saveFeedbackToFirebaseRtdb({
+          name: cleanName,
+          phone: cleanPhone,
+          email: cleanEmail,
+          message: cleanMessage,
+          cafeName,
+        });
+
+        if (savedInRtdb) {
+          setStatusMessage({
+            type: 'success',
+            text: `Thank you! Your feedback has been saved for ${cafeName}.`,
+          });
+          setName('');
+          setPhone('');
+          setEmail('');
+          setMessage('');
+        } else if (whatsappBaseUrl) {
+          const waText = encodeURIComponent(
+            `New Feedback for ${cafeName}\nName: ${cleanName}\nPhone: ${cleanPhone}${
+              cleanEmail ? `\nEmail: ${cleanEmail}` : ''
+            }\nMessage: ${cleanMessage}`,
+          );
+          window.open(`${whatsappBaseUrl}?text=${waText}`, '_blank', 'noopener,noreferrer');
+          setStatusMessage({
+            type: 'success',
+            text: `Opening WhatsApp to send your message to ${cafeName}.`,
+          });
+          setName('');
+          setPhone('');
+          setEmail('');
+          setMessage('');
+        } else {
+          setStatusMessage({
+            type: 'error',
+            text: toSafeText(apiErr, 'Unable to send message right now.'),
+          });
+        }
+      } catch (fallbackErr) {
+        setStatusMessage({
+          type: 'error',
+          text: toSafeText(fallbackErr, 'Unable to send message.'),
+        });
+      }
     } finally {
       setSubmitting(false);
     }
   };
-
-  const whatsappDigits = String(settings?.whatsappNumber ?? '').replace(/\D/g, '');
-  const whatsappUrl = whatsappDigits
-    ? `https://wa.me/${whatsappDigits.length === 10 ? `91${whatsappDigits}` : whatsappDigits}`
-    : '';
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-12">
       <div className="max-w-2xl">
         <p className="text-xs font-semibold text-[#711B2B]">Get In Touch</p>
         <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#292323] mt-1">
-          Contact {settings.cafeName}
+          Contact {cafeName}
         </h1>
         <p className="mt-2 text-sm text-[#292323]/75">
           Questions about group dining, takeaway orders, or menu options? Reach out directly or visit us.
@@ -64,18 +175,16 @@ export function ContactPage({ settings }: ContactPageProps) {
         {/* Left: Cafe Info + Map */}
         <div className="lg:col-span-6 space-y-6">
           <div className="bg-white rounded-xl border border-[#711B2B]/12 p-6 space-y-5">
-            <h2 className="font-display text-2xl font-bold text-[#292323]">
-              {settings.cafeName}
-            </h2>
+            <h2 className="font-display text-2xl font-bold text-[#292323]">{cafeName}</h2>
 
             <div className="space-y-4 text-sm">
               <div className="flex items-start gap-3">
                 <Clock className="w-5 h-5 text-[#711B2B] shrink-0 mt-0.5" />
                 <div>
                   <p className="font-semibold text-[#292323]">Opening Hours</p>
-                  <p className="text-[#292323]/75">{settings.openingHours}</p>
+                  <p className="text-[#292323]/75">{openingHours}</p>
                   <p className="text-xs text-[#711B2B] mt-1">
-                    Snack&apos;s &amp; More: {settings.snacksTiming}
+                    Snack&apos;s &amp; More: {snacksTiming}
                   </p>
                 </div>
               </div>
@@ -84,39 +193,37 @@ export function ContactPage({ settings }: ContactPageProps) {
                 <MapPin className="w-5 h-5 text-[#711B2B] shrink-0 mt-0.5" />
                 <div>
                   <p className="font-semibold text-[#292323]">Location</p>
-                  <p className="text-[#292323]/75">
-                    {settings.address || 'Located via Google Maps pin'}
-                  </p>
+                  <p className="text-[#292323]/75">{addressText}</p>
                 </div>
               </div>
 
-              {settings.contactNumber && (
+              {contactNumber && (
                 <div className="flex items-start gap-3">
                   <Phone className="w-5 h-5 text-[#711B2B] shrink-0 mt-0.5" />
                   <div>
                     <p className="font-semibold text-[#292323]">Contact Number</p>
                     <a
-                      href={`tel:${settings.contactNumber}`}
+                      href={`tel:${contactNumber}`}
                       className="text-[#711B2B] font-mono-num hover:underline"
                     >
-                      {settings.contactNumber}
+                      {contactNumber}
                     </a>
                   </div>
                 </div>
               )}
 
-              {settings.whatsappNumber && (
+              {whatsappNumber && (
                 <div className="flex items-start gap-3">
                   <MessageCircle className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
                   <div>
                     <p className="font-semibold text-[#292323]">WhatsApp Number</p>
                     <a
-                      href={whatsappUrl}
+                      href={whatsappBaseUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-emerald-700 font-mono-num hover:underline"
                     >
-                      {settings.whatsappNumber}
+                      {whatsappNumber}
                     </a>
                   </div>
                 </div>
@@ -125,7 +232,7 @@ export function ContactPage({ settings }: ContactPageProps) {
 
             <div className="pt-2 flex flex-wrap gap-3">
               <a
-                href={settings.googleMapsUrl}
+                href={googleMapsUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#711B2B] text-white text-sm font-semibold hover:bg-[#4B101C] transition-colors"
@@ -133,9 +240,9 @@ export function ContactPage({ settings }: ContactPageProps) {
                 <Navigation className="w-4 h-4" />
                 Get Directions
               </a>
-              {whatsappUrl && (
+              {whatsappBaseUrl && (
                 <a
-                  href={whatsappUrl}
+                  href={whatsappBaseUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-emerald-700 text-white text-sm font-semibold hover:bg-emerald-800 transition-colors"
@@ -148,9 +255,9 @@ export function ContactPage({ settings }: ContactPageProps) {
           </div>
 
           <CafeMap
-            cafeName={settings.cafeName}
-            googleMapsUrl={settings.googleMapsUrl}
-            openingHours={settings.openingHours}
+            cafeName={cafeName}
+            googleMapsUrl={googleMapsUrl}
+            openingHours={openingHours}
           />
         </div>
 

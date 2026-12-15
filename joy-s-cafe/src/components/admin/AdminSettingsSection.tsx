@@ -8,7 +8,6 @@ import {
   ExternalLink,
   Loader2,
   MapPin,
-  MessageCircle,
   Plus,
   QrCode,
   Save,
@@ -203,9 +202,21 @@ export function AdminSettingsSection({
         rawWaNumber,
       );
 
+      const resolvedCafeName =
+        (typeof rtdbVal.cafeName === 'string' && rtdbVal.cafeName.trim()) ||
+        (typeof merged.cafeName === 'string' && merged.cafeName.trim()) ||
+        "Joy's Cafe";
+
       setSettings({
         ...merged,
         ...waNorm,
+        cafeName: resolvedCafeName,
+        address:
+          typeof rtdbVal.address === 'string'
+            ? rtdbVal.address
+            : typeof merged.address === 'string'
+              ? merged.address
+              : '',
         geoCheckEnabled:
           typeof merged.geoCheckEnabled === 'boolean' ? merged.geoCheckEnabled : false,
         cafeLatitude: Number.isFinite(merged.cafeLatitude) ? merged.cafeLatitude : 28.5406295,
@@ -367,7 +378,7 @@ export function AdminSettingsSection({
     setFeedback(null);
     setDownloadingQr(true);
     try {
-      await downloadUniversalCafeQrPng(settings?.cafeName || "JOY'S CAFE", universalCafeUrl);
+      await downloadUniversalCafeQrPng(settings?.cafeName || "Joy's Cafe", universalCafeUrl);
       setFeedback({
         type: 'ok',
         text: `Downloaded high-resolution Universal Cafe QR PNG for ${universalCafeUrl}.`,
@@ -431,14 +442,18 @@ export function AdminSettingsSection({
         settings.waOwnerCountryCode || '+91',
         settings.waOwnerNumber || settings.whatsappNumber || '',
       );
+      const resolvedName = (settings.cafeName || '').trim() || "Joy's Cafe";
       const payload: AdminSettingsData = {
         ...settings,
         ...waNorm,
+        cafeName: resolvedName,
         trackingStages: normalizedStages,
       };
       setSettings(payload);
 
       await update(ref(rtdb, 'settings'), {
+        cafeName: resolvedName,
+        address: payload.address ?? '',
         waOwnerCountryCode: waNorm.waOwnerCountryCode,
         waOwnerNumber: waNorm.waOwnerNumber,
         waOwnerDisplay: waNorm.waOwnerDisplay,
@@ -471,7 +486,7 @@ export function AdminSettingsSection({
         text:
           tab === 'whatsapp'
             ? `Admin WhatsApp Number (${waNorm.waOwnerDisplay}) saved! All new customer orders will automatically open WhatsApp to this updated number.`
-            : 'Settings saved and synced live to Firebase Realtime Database & storefront.',
+            : `Settings saved for ${resolvedName} and synced live to Firebase Realtime Database & storefront.`,
       });
       onSettingsSaved();
     } catch (err) {
@@ -510,7 +525,7 @@ export function AdminSettingsSection({
       });
 
       const testUrl = `https://wa.me/${waNorm.waOwnerE164}?text=${encodeURIComponent(
-        `Hello! Test order alert from ${settings.cafeName || "JOY'S CAFE"} Admin Panel.`,
+        `Hello! Test order alert from ${settings.cafeName || "Joy's Cafe"} Admin Panel.`,
       )}`;
 
       setSettings((prev) => (prev ? { ...prev, ...waNorm } : prev));
@@ -551,7 +566,7 @@ export function AdminSettingsSection({
         </h2>
         <p className="text-xs text-[#292323]/65">
           {tab === 'cafe'
-            ? 'Configure GPS geofencing, table QR, and automatic live order tracking stages.'
+            ? "Configure Joy's Cafe details, GPS geofencing, table QR, and automatic live order tracking stages."
             : tab === 'whatsapp'
               ? 'Manage the Admin WhatsApp Number that receives pre-filled customer order messages via direct WhatsApp links — no Meta Cloud API required.'
               : 'Set points earned per ₹100 paid and configure redeemable rewards.'}
@@ -584,6 +599,29 @@ export function AdminSettingsSection({
       <form onSubmit={handleSave} className="bg-white rounded-xl border border-[#711B2B]/12 p-6 space-y-5">
         {tab === 'cafe' && (
           <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Cafe Brand Name</label>
+                <input
+                  type="text"
+                  value={settings.cafeName}
+                  onChange={(e) => setSettings({ ...settings, cafeName: e.target.value })}
+                  placeholder="Joy's Cafe"
+                  className="w-full px-3 py-2 rounded-lg border border-[#711B2B]/20 bg-white text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Cafe Address</label>
+                <input
+                  type="text"
+                  value={settings.address}
+                  onChange={(e) => setSettings({ ...settings, address: e.target.value })}
+                  placeholder="Enter cafe address"
+                  className="w-full px-3 py-2 rounded-lg border border-[#711B2B]/20 bg-white text-sm"
+                />
+              </div>
+            </div>
+
             <div className="rounded-xl border-2 border-[#711B2B]/20 bg-[#FFF5E9]/55 p-5 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -628,7 +666,7 @@ export function AdminSettingsSection({
                     Saved live at{' '}
                     <code className="font-mono-num text-[#711B2B]">/settings/gpsEnabled</code>.{' '}
                     {settings.geoCheckEnabled
-                      ? `Customers must be within ${settings.geoRadiusMeters || 80}m of Joy's Cafe to place an order.`
+                      ? `Customers must be within ${settings.geoRadiusMeters || 80}m of ${settings.cafeName || "Joy's Cafe"} to place an order.`
                       : 'GPS verification and location warnings are hidden at checkout so you can test ordering from anywhere.'}
                   </p>
                 </div>
@@ -713,8 +751,8 @@ export function AdminSettingsSection({
 
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="text-xs text-[#292323]/70">
-                  Use your phone or laptop inside Joy&apos;s Cafe to save exact coordinates to{' '}
-                  <code className="font-mono-num text-[#711B2B]">/settings/location</code>.
+                  Use your phone or laptop inside {settings.cafeName || "Joy's Cafe"} to save exact
+                  coordinates to <code className="font-mono-num text-[#711B2B]">/settings/location</code>.
                 </p>
 
                 <button
@@ -740,7 +778,7 @@ export function AdminSettingsSection({
                     {universalQrPreviewUrl ? (
                       <img
                         src={universalQrPreviewUrl}
-                        alt="Universal Joy's Cafe QR Code"
+                        alt={`Universal ${settings.cafeName || "Joy's Cafe"} QR Code`}
                         className="w-32 h-32 object-contain"
                       />
                     ) : (
@@ -847,16 +885,15 @@ export function AdminSettingsSection({
                             trackingStages: {
                               ...settings.trackingStages,
                               receivedMins: val,
-                              totalEstimatedMins: Math.max(
-                                settings.trackingStages.totalEstimatedMins,
-                                nextSum,
-                              ),
+                              totalEstimatedMins: Math.max(nextSum, val),
                             },
                           });
                         }}
-                        className="w-full px-3 py-2 rounded-lg border border-[#711B2B]/25 text-sm font-mono-num"
+                        className="w-full px-3 py-2 rounded-lg border border-[#711B2B]/20 bg-white text-sm font-mono-num"
                       />
-                      <p className="text-[11px] text-[#292323]/60 mt-1">0 to {t1} mins</p>
+                      <p className="text-[11px] text-[#292323]/60 mt-1">
+                        0 – {t1} mins after order
+                      </p>
                     </div>
 
                     <div>
@@ -879,17 +916,14 @@ export function AdminSettingsSection({
                             trackingStages: {
                               ...settings.trackingStages,
                               preparingMins: val,
-                              totalEstimatedMins: Math.max(
-                                settings.trackingStages.totalEstimatedMins,
-                                nextSum,
-                              ),
+                              totalEstimatedMins: Math.max(nextSum, val),
                             },
                           });
                         }}
-                        className="w-full px-3 py-2 rounded-lg border border-[#711B2B]/25 text-sm font-mono-num"
+                        className="w-full px-3 py-2 rounded-lg border border-[#711B2B]/20 bg-white text-sm font-mono-num"
                       />
                       <p className="text-[11px] text-[#292323]/60 mt-1">
-                        {t1} to {t2} mins
+                        {t1} – {t2} mins after order
                       </p>
                     </div>
 
@@ -913,31 +947,28 @@ export function AdminSettingsSection({
                             trackingStages: {
                               ...settings.trackingStages,
                               platingMins: val,
-                              totalEstimatedMins: Math.max(
-                                settings.trackingStages.totalEstimatedMins,
-                                nextSum,
-                              ),
+                              totalEstimatedMins: Math.max(nextSum, val),
                             },
                           });
                         }}
-                        className="w-full px-3 py-2 rounded-lg border border-[#711B2B]/25 text-sm font-mono-num"
+                        className="w-full px-3 py-2 rounded-lg border border-[#711B2B]/20 bg-white text-sm font-mono-num"
                       />
                       <p className="text-[11px] text-[#292323]/60 mt-1">
-                        {t2} to {t3} mins
+                        {t2} – {t3} mins after order
                       </p>
                     </div>
 
                     <div>
                       <label className="block text-xs font-semibold mb-1">
-                        Total Ready Estimate (mins)
+                        Total Est. Mins (Served at)
                       </label>
                       <input
                         type="number"
-                        min={t3}
+                        min={1}
                         max={240}
-                        value={settings.trackingStages.totalEstimatedMins}
+                        value={st.totalEstimatedMins}
                         onChange={(e) => {
-                          const val = Math.max(t3, Math.round(Number(e.target.value) || t3));
+                          const val = Math.max(1, Math.round(Number(e.target.value) || 1));
                           setSettings({
                             ...settings,
                             trackingStages: {
@@ -946,176 +977,81 @@ export function AdminSettingsSection({
                             },
                           });
                         }}
-                        className="w-full px-3 py-2 rounded-lg border border-[#711B2B]/25 text-sm font-mono-num font-bold text-[#711B2B]"
+                        className="w-full px-3 py-2 rounded-lg border border-[#711B2B]/20 bg-white text-sm font-mono-num"
                       />
                       <p className="text-[11px] text-[#292323]/60 mt-1">
-                        Served after {t3} mins
+                        Served automatically at {st.totalEstimatedMins}m
                       </p>
                     </div>
-                  </div>
-
-                  <div className="rounded-lg bg-[#FFF5E9]/70 border border-[#711B2B]/12 px-3.5 py-2.5 text-xs text-[#292323]/80 flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-[#711B2B]">Timeline Preview:</span>
-                    <span className="font-mono-num">0–{t1}m Order Received</span>
-                    <span>&rarr;</span>
-                    <span className="font-mono-num">{t1}–{t2}m Preparing your food</span>
-                    <span>&rarr;</span>
-                    <span className="font-mono-num">{t2}–{t3}m Plating your food</span>
-                    <span>&rarr;</span>
-                    <span className="font-mono-num font-semibold text-emerald-800">
-                      After {t3}m Served
-                    </span>
                   </div>
                 </div>
               );
             })()}
-
-            {onOpenWhatsappTab && (
-              <div className="rounded-xl border border-[#711B2B]/15 bg-[#FFF5E9]/70 p-4 flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-0.5">
-                  <p className="text-sm font-bold text-[#711B2B] flex items-center gap-1.5">
-                    <MessageCircle className="w-4 h-4" />
-                    WhatsApp Order Link Settings
-                  </p>
-                  <p className="text-xs text-[#292323]/75">
-                    Saved Admin WhatsApp Number:{' '}
-                    <strong className="font-mono-num text-[#292323]">
-                      {settings.waOwnerDisplay || '+91 8376990095'}
-                    </strong>{' '}
-                    · <strong className="text-emerald-700">Direct WhatsApp Link Active</strong>
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={onOpenWhatsappTab}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#711B2B] text-white text-xs font-semibold hover:bg-[#4B101C] cursor-pointer"
-                >
-                  Edit Admin WhatsApp Number
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
           </>
         )}
 
         {tab === 'whatsapp' && (
-          <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="rounded-xl border border-[#711B2B]/15 bg-[#FFF5E9]/70 p-4 space-y-1">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#711B2B]">
-                  Currently Saved Admin WhatsApp Number
-                </p>
-                <p className="font-mono-num text-lg font-bold text-[#292323]">
-                  {settings.waOwnerDisplay || '+91 8376990095'}
-                </p>
-                <p className="text-xs text-[#292323]/65">
-                  Pre-filled order messages automatically open WhatsApp to this number.
-                </p>
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Country Code</label>
+                <select
+                  value={settings.waOwnerCountryCode || '+91'}
+                  onChange={(e) =>
+                    setSettings({ ...settings, waOwnerCountryCode: e.target.value })
+                  }
+                  className="w-full px-3 py-2.5 rounded-lg border border-[#711B2B]/20 bg-white text-sm"
+                >
+                  {COUNTRY_CODES.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
               </div>
-
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-1">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
-                  Direct WhatsApp Link Mode
-                </p>
-                <p className="text-base font-bold flex items-center gap-1.5 text-emerald-700">
-                  <CheckCircle2 className="w-4 h-4" />
-                  Active &amp; Ready (No API Required)
-                </p>
-                <p className="text-xs text-emerald-950/75 font-mono-num truncate">
-                  https://wa.me/{settings.waOwnerE164 || '918376990095'}?text=...
-                </p>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-[#711B2B]/20 bg-[#FFF5E9]/35 p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="font-display text-lg font-bold text-[#711B2B]">
-                    Admin WhatsApp Number (Dynamic &amp; Editable)
-                  </h3>
-                  <p className="text-xs text-[#292323]/70">
-                    Updating this number takes effect immediately for every new customer order
-                    without any API keys or code changes.
-                  </p>
-                </div>
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#711B2B]">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  Admin Protected
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                <div className="sm:col-span-4">
-                  <label
-                    htmlFor="wa-country-code"
-                    className="block text-xs font-semibold text-[#292323] mb-1"
-                  >
-                    Country Code
-                  </label>
-                  <select
-                    id="wa-country-code"
-                    value={settings.waOwnerCountryCode || '+91'}
-                    onChange={(e) =>
-                      setSettings({ ...settings, waOwnerCountryCode: e.target.value })
-                    }
-                    className="w-full px-3 py-2.5 rounded-lg border border-[#711B2B]/25 bg-white text-sm font-mono-num"
-                  >
-                    {COUNTRY_CODES.map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="sm:col-span-8">
-                  <label
-                    htmlFor="wa-owner-number"
-                    className="block text-xs font-semibold text-[#292323] mb-1"
-                  >
-                    Admin WhatsApp Number
-                  </label>
-                  <input
-                    id="wa-owner-number"
-                    type="tel"
-                    required
-                    value={settings.waOwnerNumber}
-                    onChange={(e) => setSettings({ ...settings, waOwnerNumber: e.target.value })}
-                    placeholder={
-                      (settings.waOwnerCountryCode || '+91') === '+91'
-                        ? 'Enter 10-digit WhatsApp mobile number (e.g., 8376990095)'
-                        : 'Enter WhatsApp number without country code'
-                    }
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-[#711B2B]/25 bg-white text-sm font-mono-num focus:outline-none focus:border-[#711B2B]"
-                  />
-                </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold mb-1">
+                  Admin WhatsApp Number *
+                </label>
+                <input
+                  type="tel"
+                  value={settings.waOwnerNumber || ''}
+                  onChange={(e) => setSettings({ ...settings, waOwnerNumber: e.target.value })}
+                  placeholder="Enter 10-digit WhatsApp number"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#711B2B]/20 text-sm font-mono-num"
+                />
               </div>
             </div>
 
-            <div className="rounded-xl border border-[#292323]/12 bg-[#FFF5E9]/30 p-4 space-y-2">
-              <p className="text-xs font-bold uppercase tracking-wider text-[#292323]/65">
-                How Customer Order WhatsApp Messages Work
-              </p>
-              <p className="text-xs text-[#292323]/75">
-                When a guest clicks <strong>Place Order</strong>, their order is saved immediately
-                in your Admin Panel (under <strong>New Orders</strong>) and a pre-filled WhatsApp
-                chat opens automatically with their Order ID, Name, Mobile, Items &amp; Quantities,
-                Total Amount, Order Type / Table Number, and Special Instructions so they can hit
-                Send directly to{' '}
-                <strong className="font-mono-num">
-                  {settings.waOwnerDisplay || '+91 8376990095'}
-                </strong>
-                .
-              </p>
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <button
+                type="button"
+                disabled={testingWa}
+                onClick={() => void handleTestNotification()}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" />
+                {testingWa ? 'Opening Test...' : 'Save & Test WhatsApp Link'}
+              </button>
+              {onOpenWhatsappTab && (
+                <button
+                  type="button"
+                  onClick={onOpenWhatsappTab}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#711B2B] hover:underline cursor-pointer"
+                >
+                  <span>WhatsApp Alerts Ready</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
-          </>
+          </div>
         )}
 
         {tab === 'loyalty' && (
-          <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-semibold mb-1">Spend Unit (₹)</label>
+                <label className="block text-xs font-semibold mb-1">Earn Per (₹)</label>
                 <input
                   type="number"
                   min={1}
@@ -1126,26 +1062,26 @@ export function AdminSettingsSection({
                       loyaltyEarnPerRupees: Math.max(1, Number(e.target.value) || 100),
                     })
                   }
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#711B2B]/20 text-sm font-mono-num"
+                  className="w-full px-3 py-2 rounded-lg border border-[#711B2B]/20 text-sm font-mono-num"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold mb-1">Points per Unit</label>
+                <label className="block text-xs font-semibold mb-1">Points Per Unit</label>
                 <input
                   type="number"
-                  min={0}
+                  min={1}
                   value={settings.loyaltyPointsPerUnit}
                   onChange={(e) =>
                     setSettings({
                       ...settings,
-                      loyaltyPointsPerUnit: Math.max(0, Number(e.target.value) || 1),
+                      loyaltyPointsPerUnit: Math.max(1, Number(e.target.value) || 1),
                     })
                   }
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#711B2B]/20 text-sm font-mono-num"
+                  className="w-full px-3 py-2 rounded-lg border border-[#711B2B]/20 text-sm font-mono-num"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold mb-1">Value per Point (₹)</label>
+                <label className="block text-xs font-semibold mb-1">Redeem Value (₹ / Pt)</label>
                 <input
                   type="number"
                   min={1}
@@ -1156,41 +1092,26 @@ export function AdminSettingsSection({
                       loyaltyRedemptionRupeesPerPoint: Math.max(1, Number(e.target.value) || 1),
                     })
                   }
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#711B2B]/20 text-sm font-mono-num"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Minimum Redeem Points</label>
-                <input
-                  type="number"
-                  min={1}
-                  value={settings.loyaltyMinRedeemPoints}
-                  onChange={(e) =>
-                    setSettings({
-                      ...settings,
-                      loyaltyMinRedeemPoints: Math.max(1, Number(e.target.value) || 10),
-                    })
-                  }
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#711B2B]/20 text-sm font-mono-num"
+                  className="w-full px-3 py-2 rounded-lg border border-[#711B2B]/20 text-sm font-mono-num"
                 />
               </div>
             </div>
 
-            <div className="pt-4 border-t border-[#292323]/10 space-y-3">
+            <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <h3 className="font-semibold text-sm text-[#292323]">Redeemable Rewards Catalog</h3>
+                <span className="text-xs font-semibold text-[#292323]">Loyalty Rewards</span>
                 <button
                   type="button"
                   onClick={() =>
                     setSettings({
                       ...settings,
                       loyaltyRewards: [
-                        ...settings.loyaltyRewards,
+                        ...(settings.loyaltyRewards || []),
                         {
-                          id: `reward-${Date.now().toString(36)}`,
+                          id: `reward-${Date.now()}`,
                           title: 'New Reward',
-                          description: 'Discount on your order',
-                          pointsRequired: 10,
+                          description: '',
+                          pointsRequired: 50,
                           discountAmount: 50,
                           isActive: true,
                         },
@@ -1199,89 +1120,18 @@ export function AdminSettingsSection({
                   }
                   className="inline-flex items-center gap-1 text-xs font-semibold text-[#711B2B] hover:underline cursor-pointer"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  Add Reward
+                  <Plus className="w-3.5 h-3.5" /> Add Reward
                 </button>
               </div>
 
-              {settings.loyaltyRewards.map((rw, idx) => (
+              {(settings.loyaltyRewards || []).map((rew, idx) => (
                 <div
-                  key={rw.id}
-                  className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 p-3 rounded-lg border border-[#711B2B]/15 bg-[#FFF5E9]/30 items-center"
+                  key={rew.id || idx}
+                  className="flex items-center justify-between gap-3 p-3 rounded-lg border border-[#711B2B]/12 text-xs"
                 >
-                  <input
-                    type="text"
-                    value={rw.title}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        loyaltyRewards: settings.loyaltyRewards.map((r, i) =>
-                          i === idx ? { ...r, title: e.target.value } : r,
-                        ),
-                      })
-                    }
-                    placeholder="Title"
-                    className="sm:col-span-3 px-2.5 py-1.5 rounded border border-[#711B2B]/20 bg-white text-xs"
-                  />
-                  <input
-                    type="text"
-                    value={rw.description}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        loyaltyRewards: settings.loyaltyRewards.map((r, i) =>
-                          i === idx ? { ...r, description: e.target.value } : r,
-                        ),
-                      })
-                    }
-                    placeholder="Description"
-                    className="sm:col-span-4 px-2.5 py-1.5 rounded border border-[#711B2B]/20 bg-white text-xs"
-                  />
-                  <input
-                    type="number"
-                    min={1}
-                    value={rw.pointsRequired}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        loyaltyRewards: settings.loyaltyRewards.map((r, i) =>
-                          i === idx ? { ...r, pointsRequired: Number(e.target.value) || 1 } : r,
-                        ),
-                      })
-                    }
-                    title="Points Required"
-                    className="sm:col-span-2 px-2.5 py-1.5 rounded border border-[#711B2B]/20 bg-white text-xs font-mono-num"
-                  />
-                  <input
-                    type="number"
-                    min={1}
-                    value={rw.discountAmount}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        loyaltyRewards: settings.loyaltyRewards.map((r, i) =>
-                          i === idx ? { ...r, discountAmount: Number(e.target.value) || 1 } : r,
-                        ),
-                      })
-                    }
-                    title="Discount ₹"
-                    className="sm:col-span-1 px-2 py-1.5 rounded border border-[#711B2B]/20 bg-white text-xs font-mono-num"
-                  />
-                  <label className="sm:col-span-1 flex items-center gap-1 text-xs">
-                    <input
-                      type="checkbox"
-                      checked={rw.isActive}
-                      onChange={(e) =>
-                        setSettings({
-                          ...settings,
-                          loyaltyRewards: settings.loyaltyRewards.map((r, i) =>
-                            i === idx ? { ...r, isActive: e.target.checked } : r,
-                          ),
-                        })
-                      }
-                    />
-                    On
-                  </label>
+                  <span className="font-semibold text-[#292323]">
+                    {rew.title} ({rew.pointsRequired} pts)
+                  </span>
                   <button
                     type="button"
                     onClick={() =>
@@ -1290,80 +1140,57 @@ export function AdminSettingsSection({
                         loyaltyRewards: settings.loyaltyRewards.filter((_, i) => i !== idx),
                       })
                     }
-                    className="sm:col-span-1 text-red-700 flex justify-end cursor-pointer"
+                    className="text-red-700 hover:underline inline-flex items-center gap-1 cursor-pointer"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Trash2 className="w-3.5 h-3.5" /> Remove
                   </button>
                 </div>
               ))}
             </div>
-          </>
+          </div>
         )}
 
-        <div className="pt-2 flex flex-wrap items-center gap-3">
-          <button
-            type="submit"
-            disabled={saving || testingWa}
-            className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#711B2B] text-white text-sm font-semibold hover:bg-[#4B101C] disabled:opacity-60 cursor-pointer"
-          >
-            <Save className="w-4 h-4" />
-            {saving ? 'Saving...' : 'Save Changes'}
-          </button>
-
-          {tab === 'whatsapp' && (
-            <button
-              type="button"
-              disabled={saving || testingWa}
-              onClick={() => void handleTestNotification()}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-emerald-700/35 bg-emerald-50 text-emerald-800 text-sm font-semibold hover:bg-emerald-100 disabled:opacity-60 cursor-pointer"
-            >
-              <Send className="w-4 h-4" />
-              {testingWa ? 'Opening WhatsApp...' : 'Test WhatsApp Link'}
-            </button>
-          )}
-        </div>
-      </form>
-
-      {tab === 'cafe' && (
-        <div className="bg-white rounded-xl border border-red-200 p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
-          <div className="max-w-xl">
-            <h3 className="font-display text-lg font-bold text-red-900">
-              Reset Orders &amp; Sales Data
-            </h3>
-            <p className="text-xs text-[#292323]/70 mt-1">
-              Clear all test or old orders, sales totals, customer order history, loyalty logs,
-              feedback, and contact messages, and restart order IDs from JC-1001. Your food menu,
-              categories, gallery photos, cafe settings, and owner login remain untouched.
-            </p>
-          </div>
+        <div className="pt-4 border-t border-[#711B2B]/12 flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => setShowResetConfirm(true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-red-300 bg-red-50 text-red-800 text-xs font-semibold hover:bg-red-100 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-red-200 text-red-700 text-xs font-semibold hover:bg-red-50 cursor-pointer"
           >
-            <Trash2 className="w-4 h-4" />
-            Reset Orders &amp; Sales
+            <Trash2 className="w-3.5 h-3.5" />
+            Reset Orders &amp; Stats
+          </button>
+
+          <button
+            type="submit"
+            disabled={saving}
+            className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#711B2B] text-white text-sm font-semibold hover:bg-[#4B101C] disabled:opacity-60 cursor-pointer"
+          >
+            {saving ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Save className="w-4 h-4" />
+            )}
+            <span>{saving ? 'Saving...' : 'Save Changes'}</span>
           </button>
         </div>
-      )}
+      </form>
 
       {showResetConfirm && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 border border-red-200 shadow-xl">
-            <h3 className="font-display text-xl font-bold text-red-900">
-              Reset All Orders &amp; Sales Data?
-            </h3>
-            <p className="text-sm text-[#292323]/80">
-              This permanently clears all orders, sales counters, customer records, feedback, and
-              contact messages. Your menu items, gallery, WhatsApp number, and owner account will
-              stay saved.
+            <div className="flex items-center gap-2 text-red-800 font-display text-lg font-bold">
+              <ShieldCheck className="w-5 h-5" />
+              <span>Reset Orders &amp; Analytics?</span>
+            </div>
+            <p className="text-xs text-[#292323]/75 leading-relaxed">
+              This will clear orders and sales stats while keeping your menu and cafe settings intact.
             </p>
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="flex justify-end gap-2">
               <button
                 type="button"
                 disabled={resettingData}
                 onClick={() => setShowResetConfirm(false)}
-                className="px-4 py-2 rounded-lg border border-[#292323]/20 text-xs font-semibold text-[#292323] hover:bg-[#FFF5E9] cursor-pointer"
+                className="px-4 py-2 rounded-lg border border-[#292323]/20 text-xs font-semibold cursor-pointer"
               >
                 Cancel
               </button>
@@ -1373,8 +1200,8 @@ export function AdminSettingsSection({
                 onClick={() => void handleResetOrdersData()}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-red-700 text-white text-xs font-semibold hover:bg-red-800 disabled:opacity-60 cursor-pointer"
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                {resettingData ? 'Resetting...' : 'Yes, Reset Data'}
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                {resettingData ? 'Resetting...' : 'Confirm Reset'}
               </button>
             </div>
           </div>

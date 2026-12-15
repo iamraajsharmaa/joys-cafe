@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Settings,
   Trash2,
+  UtensilsCrossed,
   Volume2,
   Wifi,
   X,
@@ -21,6 +22,7 @@ import { apiRequest } from '../lib/api';
 import { downloadUniversalCafeQrPng } from '../lib/cafeQrExport';
 import {
   clearOrdersInRtdb,
+  getMenuCategoriesFromRtdb,
   subscribeToRtdbOrders,
   subscribeToRtdbTrackingStages,
 } from '../lib/firebaseRtdb';
@@ -42,6 +44,7 @@ import type {
   OrderRecord,
   TrackingStageConfig,
 } from '../types';
+import { AdminMenuSection } from '../components/admin/AdminMenuSection';
 import { AdminOrdersSection } from '../components/admin/AdminOrdersSection';
 import { AdminAnalyticsSection } from '../components/admin/AdminAnalyticsSection';
 import { AdminSettingsSection } from '../components/admin/AdminSettingsSection';
@@ -51,6 +54,7 @@ type AdminTab =
   | 'dashboard'
   | 'new-orders'
   | 'orders'
+  | 'menu'
   | 'reports'
   | 'analytics'
   | 'whatsapp'
@@ -86,6 +90,7 @@ const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashboa
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'new-orders', label: 'New Orders', icon: BellRing },
   { id: 'orders', label: 'All Orders', icon: ClipboardList },
+  { id: 'menu', label: 'Menu', icon: UtensilsCrossed },
   { id: 'reports', label: 'Sales Reports', icon: FileSpreadsheet },
   { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   { id: 'whatsapp', label: 'WhatsApp Settings', icon: MessageCircle },
@@ -143,8 +148,10 @@ export function AdminDashboardPage({
           };
         }>('/api/admin/settings', { token: session.token }),
       ]);
-      setMenuCategories(menuRes.categories);
-      setMenuItems(menuRes.items);
+      const resolvedCategories = await getMenuCategoriesFromRtdb(menuRes.categories || []);
+      setMenuCategories(resolvedCategories);
+      const flatItems = resolvedCategories.flatMap((cat) => cat.items || []);
+      setMenuItems(flatItems.length > 0 ? flatItems : menuRes.items || []);
       setSoundAlertsEnabled(settingsRes.settings.soundAlertsEnabled);
       setOwnerWaNumber(
         settingsRes.settings.waOwnerDisplay || settingsRes.settings.waOwnerNumber || '',
@@ -158,6 +165,15 @@ export function AdminDashboardPage({
       }
     }
   }, [onLogout, session.token]);
+
+  const handleCategoriesChange = useCallback(
+    (nextCategories: FoodCategory[]) => {
+      setMenuCategories(nextCategories);
+      setMenuItems(nextCategories.flatMap((cat) => cat.items || []));
+      onStorefrontRefresh();
+    },
+    [onStorefrontRefresh],
+  );
 
   const handleRefreshAllData = useCallback(async () => {
     setRefreshing(true);
@@ -683,6 +699,13 @@ export function AdminDashboardPage({
                 )}
               </div>
             </div>
+          )}
+
+          {activeTab === 'menu' && (
+            <AdminMenuSection
+              categories={menuCategories}
+              onCategoriesChange={handleCategoriesChange}
+            />
           )}
 
           {(activeTab === 'new-orders' || activeTab === 'orders') && (

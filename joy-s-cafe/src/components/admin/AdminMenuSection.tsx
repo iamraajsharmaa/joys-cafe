@@ -1,10 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { FoodCategory, FoodItem } from '../../types';
 import { DEFAULT_GALLERY_IMAGES } from '../../lib/defaultCatalog';
-import {
-  saveMenuCategoriesToRtdb,
-  updateMenuItemInCategories,
-} from '../../lib/firebaseRtdb';
 
 export interface MenuItemUpdatePayload {
   name: string;
@@ -17,6 +13,28 @@ export interface MenuItemUpdatePayload {
 interface AdminMenuSectionProps {
   categories: FoodCategory[];
   onCategoriesChange: (nextCategories: FoodCategory[]) => void;
+}
+
+function updateItemInCategoryList(
+  categories: FoodCategory[],
+  itemId: number,
+  updates: MenuItemUpdatePayload,
+): FoodCategory[] {
+  return (categories || []).map((cat) => ({
+    ...cat,
+    items: (cat.items || []).map((item) =>
+      item.id === itemId
+        ? {
+            ...item,
+            name: updates.name,
+            price: updates.price,
+            imageUrl: updates.imageUrl,
+            description: updates.description ?? item.description,
+            isAvailable: updates.isAvailable ?? item.isAvailable,
+          }
+        : item,
+    ),
+  }));
 }
 
 export const AdminMenuSection: React.FC<AdminMenuSectionProps> = ({
@@ -114,13 +132,12 @@ export const AdminMenuSection: React.FC<AdminMenuSectionProps> = ({
         description: draftDescription.trim(),
         isAvailable: draftAvailable,
       };
-      const updatedCategories = updateMenuItemInCategories(
+      const updatedCategories = updateItemInCategoryList(
         categories,
         item.id,
         updates,
       );
       onCategoriesChange(updatedCategories);
-      await saveMenuCategoriesToRtdb(updatedCategories);
       setFeedbackMsg(`"${cleanName}" ka name aur photo update ho gaya.`);
       setEditingItemId(null);
     } catch (err) {

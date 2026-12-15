@@ -267,7 +267,25 @@ export async function saveOrderToRtdb(order: any): Promise<string> {
 }
 
 export async function updateOrderInRtdb(order: any): Promise<void> {
-  await saveOrderToRtdb(order);
+  const existing = order.orderNumber
+    ? await findOrderInRtdb(order.orderNumber).catch(() => null)
+    : null;
+  const rawOrderId = String(existing?.rtdbKey || order.orderNumber || '')
+    .trim()
+    .toUpperCase();
+  const key = sanitizeRtdbKey(rawOrderId);
+  if (!key) {
+    throw new Error('Missing order key for Realtime Database update.');
+  }
+
+  const patch = stripUndefined({
+    ...order,
+    orderId: key,
+    orderNumber: key,
+    updatedAt: order.updatedAt || new Date().toISOString(),
+  });
+
+  await update(ref(rtdb, `orders/${key}`), patch);
 }
 
 export async function clearOrdersInRtdb(): Promise<void> {

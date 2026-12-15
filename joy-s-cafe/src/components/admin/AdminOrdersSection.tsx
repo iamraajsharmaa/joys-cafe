@@ -158,7 +158,7 @@ export function AdminOrdersSection({
 
       setToast({
         type: 'ok',
-        text: `Counter payment confirmed for ${updatedOrder.orderNumber} (₹${updatedOrder.totalAmount}).`,
+        text: `Marked ${updatedOrder.orderNumber} as Paid (₹${updatedOrder.totalAmount}).`,
       });
       if (selectedOrder?.orderNumber === targetOrder.orderNumber) setSelectedOrder(updatedOrder);
       onRefresh();
@@ -176,7 +176,7 @@ export function AdminOrdersSection({
     const digits = String(o.customerPhone ?? '').replace(/\D/g, '');
     const intl = digits.length === 10 ? `91${digits}` : digits;
     const msg = encodeURIComponent(
-      `JOY'S CAFE – Order Update (${o.orderNumber})\n\nHi ${o.customerName}, your order status is currently: ${stageLabel}.\nPayment: ${o.paymentMethod} (${o.paymentStatus})\n\nThank you for choosing JOY'S CAFE! ❤️`,
+      `Joy's Cafe – Order Update (${o.orderNumber})\n\nHi ${o.customerName}, your order status is currently: ${stageLabel}.\nPayment: ${o.paymentMethod} (${o.paymentStatus})\n\nThank you for choosing Joy's Cafe! ❤️`,
     );
     return `https://wa.me/${intl}?text=${msg}`;
   };
@@ -188,7 +188,7 @@ export function AdminOrdersSection({
       .map((i) => `${i.foodName}${i.optionLabel ? ` (${i.optionLabel})` : ''} × ${i.quantity}`)
       .join(', ');
     const msg = encodeURIComponent(
-      `JOY'S CAFE – ORDER (${o.orderNumber})\n\nCustomer: ${o.customerName}\nMobile: ${o.customerPhone}\nType: ${formatOrderType(o)}\nItems: ${itemsText}\nTotal: ₹${o.totalAmount}\nStatus: ${stageLabel}`,
+      `Joy's Cafe – ORDER (${o.orderNumber})\n\nCustomer: ${o.customerName}\nMobile: ${o.customerPhone}\nType: ${formatOrderType(o)}\nItems: ${itemsText}\nTotal: ₹${o.totalAmount}\nStatus: ${stageLabel}`,
     );
     return intl ? `https://wa.me/${intl}?text=${msg}` : `https://wa.me/?text=${msg}`;
   };
@@ -215,7 +215,7 @@ export function AdminOrdersSection({
       <html><head><title>Receipt ${escapeHtml(o.orderNumber)}</title>
       <style>body{font-family:monospace;padding:20px;color:#222}h2{margin:0 0 4px}table{width:100%;border-collapse:collapse;margin:12px 0}th,td{padding:4px 0;border-bottom:1px dashed #ccc;font-size:12px}</style>
       </head><body>
-      <h2>JOY'S CAFE</h2>
+      <h2>Joy's Cafe</h2>
       <p style="font-size:12px;margin:0">Order ID: <strong>${escapeHtml(o.orderNumber)}</strong><br/>
       Date: ${escapeHtml(new Date(o.createdAt).toLocaleString('en-IN'))}<br/>
       Customer: ${escapeHtml(o.customerName)} (${escapeHtml(o.customerPhone)})<br/>
@@ -224,7 +224,7 @@ export function AdminOrdersSection({
       <table><thead><tr><th align="left">Item</th><th>Qty</th><th align="right">Amt</th></tr></thead><tbody>${lines}</tbody></table>
       <p style="font-size:13px"><strong>Total: ₹${o.totalAmount}</strong><br/>
       Payment: ${escapeHtml(o.paymentMethod)} (${escapeHtml(o.paymentStatus)})</p>
-      <p style="font-size:11px;text-align:center;margin-top:20px">Thank you for dining with JOY'S CAFE!</p>
+      <p style="font-size:11px;text-align:center;margin-top:20px">Thank you for dining with Joy's Cafe!</p>
       </body></html>
     `;
     const iframe = document.createElement('iframe');
@@ -325,7 +325,6 @@ export function AdminOrdersSection({
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-display text-2xl font-bold text-[#292323]">
@@ -457,7 +456,15 @@ export function AdminOrdersSection({
                         <div>
                           <span className="text-[#292323]/60 block">Payment</span>
                           <span className="font-semibold text-[#292323]">
-                            {o.paymentMethod} ({o.paymentStatus})
+                            {o.paymentMethod} (
+                            <span
+                              className={
+                                o.paymentStatus === 'Paid' ? 'text-emerald-700' : 'text-amber-700'
+                              }
+                            >
+                              {o.paymentStatus}
+                            </span>
+                            )
                           </span>
                         </div>
                       </div>
@@ -487,6 +494,20 @@ export function AdminOrdersSection({
                         </div>
                       )}
                     </div>
+
+                    {o.paymentStatus === 'Unpaid' && !tracking.isTerminal && (
+                      <div className="pt-2 border-t border-[#292323]/10 flex justify-end">
+                        <button
+                          type="button"
+                          disabled={busyId === o.id}
+                          onClick={() => void handleConfirmPayment(o)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          {busyId === o.id ? 'Marking Paid...' : 'Mark Paid'}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -550,6 +571,20 @@ export function AdminOrdersSection({
                         </div>
                       ))}
                     </div>
+
+                    {o.paymentStatus === 'Unpaid' && !tracking.isTerminal && (
+                      <div className="pt-2 border-t border-[#292323]/8 flex justify-end">
+                        <button
+                          type="button"
+                          disabled={busyId === o.id}
+                          onClick={() => void handleConfirmPayment(o)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          {busyId === o.id ? 'Marking Paid...' : 'Mark Paid'}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -674,7 +709,7 @@ export function AdminOrdersSection({
                           </p>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-xs whitespace-nowrap">
+                      <td className="py-3 px-3 text-xs whitespace-nowrap space-y-1.5">
                         <div className="font-medium text-[#292323]">{o.paymentMethod}</div>
                         <div
                           className={`font-semibold ${
@@ -683,6 +718,17 @@ export function AdminOrdersSection({
                         >
                           {o.paymentStatus}
                         </div>
+                        {o.paymentStatus === 'Unpaid' && !tracking.isTerminal && (
+                          <button
+                            type="button"
+                            disabled={busyId === o.id}
+                            onClick={() => void handleConfirmPayment(o)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-700 text-white text-[11px] font-semibold hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+                          >
+                            <Check className="w-3 h-3" />
+                            {busyId === o.id ? 'Updating...' : 'Mark Paid'}
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -763,70 +809,42 @@ export function AdminOrdersSection({
                     type="button"
                     disabled={busyId === selectedOrder.id}
                     onClick={() => void handleConfirmPayment(selectedOrder)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
                   >
                     <Check className="w-3.5 h-3.5" />
-                    Confirm Counter Paid
+                    {busyId === selectedOrder.id ? 'Marking Paid...' : 'Mark Paid'}
                   </button>
                 )}
+
                 <button
                   type="button"
                   onClick={() => handlePrintReceipt(selectedOrder, selTracking.stageLabel)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#711B2B]/25 text-xs font-semibold text-[#292323] hover:bg-[#FFF5E9] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#711B2B]/25 text-xs font-semibold text-[#711B2B] hover:bg-[#FFF5E9] cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   Print Receipt
                 </button>
+
                 <a
                   href={buildCustomerWhatsAppLink(selectedOrder, selTracking.stageLabel)}
                   target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-emerald-700 text-emerald-800 text-xs font-semibold hover:bg-emerald-50"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
                 >
                   <MessageCircle className="w-3.5 h-3.5" />
-                  WhatsApp Customer
+                  Customer WhatsApp
                 </a>
-                {ownerWhatsappNumber && (
-                  <a
-                    href={buildOwnerWhatsAppLink(selectedOrder, selTracking.stageLabel)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#711B2B]/20 text-xs font-semibold text-[#711B2B] hover:bg-[#FFF5E9]"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    Forward to Admin
-                  </a>
-                )}
-              </div>
 
-              {selectedOrder.statusHistory && selectedOrder.statusHistory.length > 0 && (
-                <div className="pt-3 border-t border-[#292323]/10 space-y-2">
-                  <p className="text-xs font-bold uppercase tracking-wider text-[#292323]/65 flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5" />
-                    Order Log
-                  </p>
-                  <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                    {selectedOrder.statusHistory.map((h, idx) => (
-                      <div
-                        key={`${h.timestamp}-${idx}`}
-                        className="text-xs rounded-lg bg-[#FFF5E9]/50 border border-[#711B2B]/10 px-3 py-2 flex items-start justify-between gap-2"
-                      >
-                        <div>
-                          <span className="font-semibold text-[#711B2B]">{h.status}</span>
-                          <span className="text-[#292323]/60"> · {h.changedBy}</span>
-                          {h.note && <p className="text-[#292323]/80 mt-0.5">{h.note}</p>}
-                        </div>
-                        <span className="font-mono-num text-[11px] text-[#292323]/55 shrink-0">
-                          {new Date(h.timestamp).toLocaleTimeString('en-IN', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+                <a
+                  href={buildOwnerWhatsAppLink(selectedOrder, selTracking.stageLabel)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-emerald-700/30 text-emerald-800 text-xs font-semibold hover:bg-emerald-50"
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  Owner WhatsApp
+                </a>
+              </div>
             </div>
           </div>
         );

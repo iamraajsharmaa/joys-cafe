@@ -2,7 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
 import { MessageCircle } from 'lucide-react';
 import { apiRequest } from './lib/api';
-import { DEFAULT_GALLERY_IMAGES, DEFAULT_MENU_CATEGORIES, DEFAULT_PUBLIC_SETTINGS } from './lib/defaultCatalog';
+import {
+  DEFAULT_GALLERY_IMAGES,
+  DEFAULT_MENU_CATEGORIES,
+  DEFAULT_PUBLIC_SETTINGS,
+} from './lib/defaultCatalog';
 import {
   subscribeToRtdbCafeLocation,
   subscribeToRtdbGpsEnabled,
@@ -45,7 +49,6 @@ import { ContactPage } from './pages/ContactPage';
 import { WiFiPage } from './pages/WiFiPage';
 import { FeedbackPage } from './pages/FeedbackPage';
 import { OrdersPage } from './pages/OrdersPage';
-import { RewardsPage } from './pages/RewardsPage';
 import { CartPage } from './pages/CartPage';
 import { AdminLoginPage } from './pages/AdminLoginPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
@@ -54,6 +57,101 @@ const CART_STORAGE_KEY = 'joys_cafe_cart_v1';
 const LAST_ORDER_ID_KEY = 'joys_cafe_last_order_id_v1';
 const LAST_ORDER_PHONE_KEY = 'joys_cafe_last_order_phone_v1';
 const ACTIVE_PAGE_KEY = 'joys_cafe_active_page_v1';
+
+function getRtdbBaseUrl(): string {
+  const raw =
+    typeof import.meta !== 'undefined' && import.meta.env
+      ? String(import.meta.env.VITE_FIREBASE_DATABASE_URL || '').trim()
+      : '';
+  return raw.replace(/\/+$/, '');
+}
+
+function subscribeToRtdbPublicSettings(
+  onUpdate: (partial: Partial<PublicCafeSettings>) => void,
+): () => void {
+  const baseUrl = getRtdbBaseUrl();
+  if (!baseUrl) {
+    return () => {};
+  }
+
+  let stopped = false;
+  let lastSerialized = '';
+
+  const pollSettings = async () => {
+    if (stopped) return;
+    try {
+      const res = await fetch(`${baseUrl}/settings.json`, {
+        cache: 'no-store',
+      });
+      if (!res.ok) return;
+      const data: unknown = await res.json();
+      if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+
+      const serialized = JSON.stringify(data);
+      if (serialized === lastSerialized) return;
+      lastSerialized = serialized;
+
+      const raw = data as Record<string, unknown>;
+      const nextPartial: Partial<PublicCafeSettings> = {};
+
+      if (typeof raw.cafeName === 'string' && raw.cafeName.trim()) {
+        nextPartial.cafeName = raw.cafeName.trim();
+      }
+      if (typeof raw.address === 'string') {
+        nextPartial.address = raw.address;
+      }
+      if (typeof raw.openingHours === 'string' && raw.openingHours.trim()) {
+        nextPartial.openingHours = raw.openingHours.trim();
+      }
+      if (typeof raw.snacksTiming === 'string' && raw.snacksTiming.trim()) {
+        nextPartial.snacksTiming = raw.snacksTiming.trim();
+      }
+      if (typeof raw.contactNumber === 'string') {
+        nextPartial.contactNumber = raw.contactNumber;
+      }
+      if (typeof raw.whatsappNumber === 'string') {
+        nextPartial.whatsappNumber = raw.whatsappNumber;
+      }
+      if (typeof raw.googleMapsUrl === 'string' && raw.googleMapsUrl.trim()) {
+        nextPartial.googleMapsUrl = raw.googleMapsUrl.trim();
+      }
+      if (typeof raw.logoUrl === 'string') {
+        nextPartial.logoUrl = raw.logoUrl;
+      }
+      if (typeof raw.ordersPaused === 'boolean') {
+        nextPartial.ordersPaused = raw.ordersPaused;
+      }
+      if (typeof raw.pauseMessage === 'string' && raw.pauseMessage.trim()) {
+        nextPartial.pauseMessage = raw.pauseMessage.trim();
+      }
+      if (typeof raw.dineInEnabled === 'boolean') {
+        nextPartial.dineInEnabled = raw.dineInEnabled;
+      }
+      if (typeof raw.takeawayEnabled === 'boolean') {
+        nextPartial.takeawayEnabled = raw.takeawayEnabled;
+      }
+      if (typeof raw.deliveryEnabled === 'boolean') {
+        nextPartial.deliveryEnabled = raw.deliveryEnabled;
+      }
+
+      if (Object.keys(nextPartial).length > 0 && !stopped) {
+        onUpdate(nextPartial);
+      }
+    } catch {
+      // Ignore transient network errors
+    }
+  };
+
+  void pollSettings();
+  const intervalId = window.setInterval(() => {
+    void pollSettings();
+  }, 5000);
+
+  return () => {
+    stopped = true;
+    window.clearInterval(intervalId);
+  };
+}
 
 function readInitialCart(): CartEntry[] {
   try {
@@ -95,7 +193,6 @@ function readInitialPage(): PageRoute {
       'wifi',
       'feedback',
       'orders',
-      'rewards',
       'cart',
     ];
     if (savedOrder && (savedPage === 'orders' || !savedPage)) {
@@ -168,10 +265,23 @@ export default function App() {
     void loadStorefront();
   }, [loadStorefront]);
 
-  // Persist current storefront page so returning from WhatsApp stays on / returns to Orders / Tracking
+  useEffect(() => {
+    const unsubSettings = subscribeToRtdbPublicSettings((partial) => {
+      setSettings((prev) => ({ ...prev, ...partial }));
+    });
+    return () => {
+      unsubSettings();
+    };
+  }, []);
+
   useEffect(() => {
     try {
-      if (currentPage === 'orders' || currentPage === 'home' || currentPage === 'menu' || currentPage === 'cart') {
+      if (
+        currentPage === 'orders' ||
+        currentPage === 'home' ||
+        currentPage === 'menu' ||
+        currentPage === 'cart'
+      ) {
         localStorage.setItem(ACTIVE_PAGE_KEY, currentPage);
       }
     } catch {
@@ -179,7 +289,6 @@ export default function App() {
     }
   }, [currentPage]);
 
-  // When returning to tab / app from WhatsApp, if an order is active, show Orders tracking page automatically
   useEffect(() => {
     const onResume = () => {
       if (document.visibilityState === 'visible') {
@@ -550,10 +659,6 @@ export default function App() {
             onOpenCard={(ord) => setCardModalOrder(ord)}
             onNavigate={navigate}
           />
-        )}
-
-        {currentPage === 'rewards' && (
-          <RewardsPage settings={settings} onNavigate={(p) => navigate(p)} />
         )}
 
         {currentPage === 'cart' && (

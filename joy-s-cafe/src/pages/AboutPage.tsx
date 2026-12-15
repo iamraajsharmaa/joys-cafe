@@ -82,7 +82,7 @@ export function AboutPage({ settings, onNavigate }: AboutPageProps) {
             Guest-First Hospitality
           </h2>
           <p className="mt-2 text-sm text-[#292323]/75 leading-relaxed">
-            Live order status tracking, transparent Pay at Counter billing, and loyalty points that reward every visit.
+            Live order status tracking and transparent Pay at Counter billing for a smooth, welcoming visit every time.
           </p>
         </div>
       </div>

@@ -10,6 +10,7 @@ import {
 import {
   subscribeToRtdbCafeLocation,
   subscribeToRtdbGpsEnabled,
+  subscribeToRtdbSettings,
   subscribeToRtdbTrackingStages,
 } from './lib/firebaseRtdb';
 import {
@@ -57,101 +58,6 @@ const CART_STORAGE_KEY = 'joys_cafe_cart_v1';
 const LAST_ORDER_ID_KEY = 'joys_cafe_last_order_id_v1';
 const LAST_ORDER_PHONE_KEY = 'joys_cafe_last_order_phone_v1';
 const ACTIVE_PAGE_KEY = 'joys_cafe_active_page_v1';
-
-function getRtdbBaseUrl(): string {
-  const raw =
-    typeof import.meta !== 'undefined' && import.meta.env
-      ? String(import.meta.env.VITE_FIREBASE_DATABASE_URL || '').trim()
-      : '';
-  return raw.replace(/\/+$/, '');
-}
-
-function subscribeToRtdbPublicSettings(
-  onUpdate: (partial: Partial<PublicCafeSettings>) => void,
-): () => void {
-  const baseUrl = getRtdbBaseUrl();
-  if (!baseUrl) {
-    return () => {};
-  }
-
-  let stopped = false;
-  let lastSerialized = '';
-
-  const pollSettings = async () => {
-    if (stopped) return;
-    try {
-      const res = await fetch(`${baseUrl}/settings.json`, {
-        cache: 'no-store',
-      });
-      if (!res.ok) return;
-      const data: unknown = await res.json();
-      if (!data || typeof data !== 'object' || Array.isArray(data)) return;
-
-      const serialized = JSON.stringify(data);
-      if (serialized === lastSerialized) return;
-      lastSerialized = serialized;
-
-      const raw = data as Record<string, unknown>;
-      const nextPartial: Partial<PublicCafeSettings> = {};
-
-      if (typeof raw.cafeName === 'string' && raw.cafeName.trim()) {
-        nextPartial.cafeName = raw.cafeName.trim();
-      }
-      if (typeof raw.address === 'string') {
-        nextPartial.address = raw.address;
-      }
-      if (typeof raw.openingHours === 'string' && raw.openingHours.trim()) {
-        nextPartial.openingHours = raw.openingHours.trim();
-      }
-      if (typeof raw.snacksTiming === 'string' && raw.snacksTiming.trim()) {
-        nextPartial.snacksTiming = raw.snacksTiming.trim();
-      }
-      if (typeof raw.contactNumber === 'string') {
-        nextPartial.contactNumber = raw.contactNumber;
-      }
-      if (typeof raw.whatsappNumber === 'string') {
-        nextPartial.whatsappNumber = raw.whatsappNumber;
-      }
-      if (typeof raw.googleMapsUrl === 'string' && raw.googleMapsUrl.trim()) {
-        nextPartial.googleMapsUrl = raw.googleMapsUrl.trim();
-      }
-      if (typeof raw.logoUrl === 'string') {
-        nextPartial.logoUrl = raw.logoUrl;
-      }
-      if (typeof raw.ordersPaused === 'boolean') {
-        nextPartial.ordersPaused = raw.ordersPaused;
-      }
-      if (typeof raw.pauseMessage === 'string' && raw.pauseMessage.trim()) {
-        nextPartial.pauseMessage = raw.pauseMessage.trim();
-      }
-      if (typeof raw.dineInEnabled === 'boolean') {
-        nextPartial.dineInEnabled = raw.dineInEnabled;
-      }
-      if (typeof raw.takeawayEnabled === 'boolean') {
-        nextPartial.takeawayEnabled = raw.takeawayEnabled;
-      }
-      if (typeof raw.deliveryEnabled === 'boolean') {
-        nextPartial.deliveryEnabled = raw.deliveryEnabled;
-      }
-
-      if (Object.keys(nextPartial).length > 0 && !stopped) {
-        onUpdate(nextPartial);
-      }
-    } catch {
-      // Ignore transient network errors
-    }
-  };
-
-  void pollSettings();
-  const intervalId = window.setInterval(() => {
-    void pollSettings();
-  }, 5000);
-
-  return () => {
-    stopped = true;
-    window.clearInterval(intervalId);
-  };
-}
 
 function readInitialCart(): CartEntry[] {
   try {
@@ -237,15 +143,11 @@ export default function App() {
 
   const loadStorefront = useCallback(async () => {
     try {
-      const [settingsRes, menuRes, revRes, galRes] = await Promise.all([
-        apiRequest<PublicCafeSettings>('/api/settings/public'),
+      const [menuRes, revRes, galRes] = await Promise.all([
         apiRequest<{ categories: FoodCategory[] }>('/api/menu'),
         apiRequest<{ reviews: FeedbackEntry[] }>('/api/feedback/approved'),
         apiRequest<{ images: GalleryImageEntry[] }>('/api/gallery'),
       ]);
-      if (settingsRes && typeof settingsRes === 'object' && !Array.isArray(settingsRes)) {
-        setSettings((prev) => ({ ...DEFAULT_PUBLIC_SETTINGS, ...prev, ...settingsRes }));
-      }
       if (Array.isArray(menuRes?.categories)) {
         setCategories(menuRes.categories);
       }
@@ -266,9 +168,52 @@ export default function App() {
   }, [loadStorefront]);
 
   useEffect(() => {
-    const unsubSettings = subscribeToRtdbPublicSettings((partial) => {
-      setSettings((prev) => ({ ...prev, ...partial }));
+    const unsubSettings = subscribeToRtdbSettings((raw) => {
+      setSettings((prev) => {
+        const next: PublicCafeSettings = { ...prev };
+        if (typeof raw.cafeName === 'string') {
+          next.cafeName = raw.cafeName.trim() || prev.cafeName;
+        }
+        if (typeof raw.address === 'string') {
+          next.address = raw.address;
+        }
+        if (typeof raw.openingHours === 'string' && raw.openingHours.trim()) {
+          next.openingHours = raw.openingHours.trim();
+        }
+        if (typeof raw.snacksTiming === 'string' && raw.snacksTiming.trim()) {
+          next.snacksTiming = raw.snacksTiming.trim();
+        }
+        if (typeof raw.contactNumber === 'string') {
+          next.contactNumber = raw.contactNumber;
+        }
+        if (typeof raw.whatsappNumber === 'string') {
+          next.whatsappNumber = raw.whatsappNumber;
+        }
+        if (typeof raw.googleMapsUrl === 'string' && raw.googleMapsUrl.trim()) {
+          next.googleMapsUrl = raw.googleMapsUrl.trim();
+        }
+        if (typeof raw.logoUrl === 'string') {
+          next.logoUrl = raw.logoUrl;
+        }
+        if (typeof raw.ordersPaused === 'boolean') {
+          next.ordersPaused = raw.ordersPaused;
+        }
+        if (typeof raw.pauseMessage === 'string' && raw.pauseMessage.trim()) {
+          next.pauseMessage = raw.pauseMessage.trim();
+        }
+        if (typeof raw.dineInEnabled === 'boolean') {
+          next.dineInEnabled = raw.dineInEnabled;
+        }
+        if (typeof raw.takeawayEnabled === 'boolean') {
+          next.takeawayEnabled = raw.takeawayEnabled;
+        }
+        if (typeof raw.deliveryEnabled === 'boolean') {
+          next.deliveryEnabled = raw.deliveryEnabled;
+        }
+        return next;
+      });
     });
+
     return () => {
       unsubSettings();
     };

@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
-  Award,
   CheckCircle2,
   ChefHat,
   Clock,
@@ -12,11 +11,9 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
-  getLoyaltyAccountFromRtdb,
   matchOrderInList,
   normalizeLoyaltyPhone,
   subscribeToRtdbOrders,
-  type LoyaltyAccountRecord,
 } from '../lib/firebaseRtdb';
 import {
   computeOrderTrackingState,
@@ -90,7 +87,6 @@ export function OrdersPage({
   const [trackIdInput, setTrackIdInput] = useState<string>(persistedOrderId);
   const [trackPhoneInput, setTrackPhoneInput] = useState<string>(persistedPhone);
   const [trackError, setTrackError] = useState('');
-  const [loyaltyAccount, setLoyaltyAccount] = useState<LoyaltyAccountRecord | null>(null);
 
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
@@ -152,25 +148,6 @@ export function OrdersPage({
       }
     }
   }, [rtdbLoaded, searchedOrderId, searchedPhone, trackedOrder]);
-
-  useEffect(() => {
-    const cleanPhone = normalizeLoyaltyPhone(trackedOrder?.customerPhone || '');
-    if (!cleanPhone) {
-      setLoyaltyAccount(null);
-      return;
-    }
-    let active = true;
-    void getLoyaltyAccountFromRtdb(cleanPhone)
-      .then((acc) => {
-        if (active) setLoyaltyAccount(acc);
-      })
-      .catch(() => {
-        if (active) setLoyaltyAccount(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [trackedOrder?.customerPhone, trackedOrder?.orderNumber]);
 
   const handleTrackLookup = (e: FormEvent) => {
     e.preventDefault();
@@ -436,14 +413,6 @@ export function OrdersPage({
                   </div>
                 ))}
               </div>
-              {trackedOrder.discountAmount > 0 && (
-                <div className="flex items-center justify-between pt-2 text-xs font-semibold text-emerald-700">
-                  <span>
-                    Loyalty Discount ({trackedOrder.loyaltyPointsRedeemed || trackedOrder.discountAmount} pts)
-                  </span>
-                  <span className="font-mono-num">-₹{trackedOrder.discountAmount}</span>
-                </div>
-              )}
               <div className="flex items-center justify-between py-2.5 text-sm font-bold text-[#292323]">
                 <span>Total Bill</span>
                 <span className="font-mono-num text-base text-[#711B2B]">
@@ -532,28 +501,6 @@ export function OrdersPage({
             initialActivity={initialEntertainment}
             onBackToOrderStatus={scrollToOrderStatus}
           />
-
-          {loyaltyAccount && (
-            <div className="bg-[#4B101C] text-white rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <Award className="w-7 h-7 text-[#C7A36A] shrink-0" />
-                <div>
-                  <p className="text-xs text-[#C7A36A] font-semibold">
-                    JOY&apos;S CAFE Loyalty Balance ({loyaltyAccount.phone})
-                  </p>
-                  <p className="text-sm text-[#FFF5E9]/85 mt-0.5">
-                    Earn 1 Loyalty Point per ₹10 spent · Redeem 1 Point = ₹1 off at checkout.
-                  </p>
-                </div>
-              </div>
-              <div className="text-right">
-                <span className="font-mono-num text-3xl font-bold text-[#C7A36A]">
-                  {loyaltyAccount.points}
-                </span>
-                <span className="text-xs text-[#FFF5E9] ml-1.5">pts</span>
-              </div>
-            </div>
-          )}
         </div>
       ) : (
         <div className="bg-white rounded-2xl border border-[#711B2B]/12 p-10 text-center space-y-3">

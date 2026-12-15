@@ -173,7 +173,7 @@ export function AdminDashboardPage({
   const handleDownloadCafeQr = useCallback(async () => {
     setDownloadingQr(true);
     try {
-      await downloadUniversalCafeQrPng('RAJ FOOD');
+      await downloadUniversalCafeQrPng("Joy's Cafe");
     } catch {
       // Ignore transient canvas errors
     } finally {
@@ -266,7 +266,7 @@ export function AdminDashboardPage({
                 playOrderChime();
               }
               showBrowserOrderNotification(
-                `New Order ${ord.orderNumber} – RAJ FOOD`,
+                `New Order ${ord.orderNumber} – Joy's Cafe`,
                 `${ord.customerName} · ₹${ord.totalAmount} (Automatic Tracking Started)`,
               );
             }
@@ -404,7 +404,7 @@ export function AdminDashboardPage({
           <div className="flex items-center gap-3 min-w-0">
             <div>
               <p className="font-display text-lg sm:text-xl font-bold text-white leading-tight">
-                RAJ FOOD
+                JOY&apos;S CAFE
               </p>
               <p className="text-[11px] text-[#C7A36A]">
                 Admin Control Panel · Signed in as{' '}

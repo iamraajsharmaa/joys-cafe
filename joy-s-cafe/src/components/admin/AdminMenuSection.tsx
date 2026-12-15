@@ -2,18 +2,17 @@ import React, { useMemo, useState } from 'react';
 import type { FoodCategory, FoodItem } from '../types';
 import { DEFAULT_GALLERY_IMAGES } from '../lib/defaultCatalog';
 
+export interface MenuItemUpdatePayload {
+  name: string;
+  price: number;
+  imageUrl: string;
+  description?: string;
+  isAvailable?: boolean;
+}
+
 interface AdminMenuManagerSectionProps {
   categories: FoodCategory[];
-  onSaveItem: (
-    itemId: number,
-    updates: {
-      name: string;
-      price: number;
-      imageUrl: string;
-      description?: string;
-      isAvailable?: boolean;
-    },
-  ) => Promise<void> | void;
+  onSaveItem: (itemId: number, updates: MenuItemUpdatePayload) => Promise<void> | void;
 }
 
 export const AdminMenuManagerSection: React.FC<AdminMenuManagerSectionProps> = ({
@@ -128,7 +127,7 @@ export const AdminMenuManagerSection: React.FC<AdminMenuManagerSectionProps> = (
             Menu Name & Photo Manager
           </h2>
           <p className="text-xs sm:text-sm text-stone-600">
-            Kisi bhi dish ka naam, photo URL ya `/images/...` path, aur availability yahin se update karein.
+            Kisi bhi dish ka naam, photo URL ya `/images/...` path, description, aur availability yahin se update karein.
           </p>
         </div>
 
@@ -246,6 +245,18 @@ export const AdminMenuManagerSection: React.FC<AdminMenuManagerSectionProps> = (
                         className="w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm text-stone-900"
                       />
                     </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">
+                      Description
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={draftDescription}
+                      onChange={(e) => setDraftDescription(e.target.value)}
+                      className="w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs text-stone-900"
+                    />
                   </div>
 
                   <div>

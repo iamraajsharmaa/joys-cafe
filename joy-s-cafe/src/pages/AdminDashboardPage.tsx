@@ -22,7 +22,6 @@ import { apiRequest } from '../lib/api';
 import { downloadUniversalCafeQrPng } from '../lib/cafeQrExport';
 import {
   clearOrdersInRtdb,
-  getMenuCategoriesFromRtdb,
   subscribeToRtdbOrders,
   subscribeToRtdbTrackingStages,
 } from '../lib/firebaseRtdb';
@@ -148,7 +147,7 @@ export function AdminDashboardPage({
           };
         }>('/api/admin/settings', { token: session.token }),
       ]);
-      const resolvedCategories = await getMenuCategoriesFromRtdb(menuRes.categories || []);
+      const resolvedCategories = menuRes.categories || [];
       setMenuCategories(resolvedCategories);
       const flatItems = resolvedCategories.flatMap((cat) => cat.items || []);
       setMenuItems(flatItems.length > 0 ? flatItems : menuRes.items || []);

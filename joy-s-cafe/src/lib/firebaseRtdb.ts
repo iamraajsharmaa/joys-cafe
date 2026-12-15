@@ -311,6 +311,21 @@ export async function saveCafeConfigToRtdb(config: any): Promise<void> {
   await update(ref(rtdb, 'settings'), stripUndefined(payload));
 }
 
+export function subscribeToRtdbSettings(onSettings: (settings: Record<string, any>) => void): () => void {
+  const settingsRef = ref(rtdb, 'settings');
+  return onValue(
+    settingsRef,
+    (snapshot) => {
+      if (!snapshot.exists()) return;
+      const val = snapshot.val();
+      if (val && typeof val === 'object' && !Array.isArray(val)) {
+        onSettings(val as Record<string, any>);
+      }
+    },
+    () => {},
+  );
+}
+
 export async function saveGpsEnabledToRtdb(enabled: boolean): Promise<void> {
   await set(ref(rtdb, 'settings/gpsEnabled'), Boolean(enabled));
 }

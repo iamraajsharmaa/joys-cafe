@@ -21,7 +21,6 @@ const NAV_LINKS: Array<{ page: PageRoute; label: string }> = [
   { page: 'wifi', label: 'Wi-Fi' },
   { page: 'feedback', label: 'Feedback' },
   { page: 'orders', label: 'Track My Order' },
-  { page: 'rewards', label: 'Loyalty Rewards' },
 ];
 
 export function Navbar({
